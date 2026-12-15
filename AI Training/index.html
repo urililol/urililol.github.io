@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Simulador de Aterrizaje de Cohetes — Misiones &amp; IA Generalista</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <h1>Rocket AI Lab</h1>
+        <span class="subtitle">Giro 360° · Sensores Lidar · Misiones Variables y Entrenamiento Mixto</span>
+      </div>
+      <div class="mode-switch">
+        <button id="btnSound" class="btn btn-sound active" title="Activar o silenciar efectos de sonido">
+          Sonido: ON
+        </button>
+        <button id="btnModeAI" class="btn btn-primary active">
+          Modo IA (Entrenamiento)
+        </button>
+        <button id="btnModeManual" class="btn">
+          Modo Manual (Probar física)
+        </button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="sim-column">
+        <div class="canvas-wrapper">
+          <canvas id="simCanvas" width="900" height="600"></canvas>
+        </div>
+
+        <div class="missions-bar">
+          <div class="missions-top">
+            <span class="label">Misiones (cambiar de modo o nivel mantiene la IA entrenada):</span>
+            <div class="train-mode-group" id="trainModeGroup">
+              <button class="btn btn-sm train-mode-btn active" data-train="single">
+                Mapa único
+              </button>
+              <button class="btn btn-sm train-mode-btn" data-train="mixed">
+                Mixto (1/gen)
+              </button>
+              <button class="btn btn-sm train-mode-btn btn-sixmap" data-train="sixmap">
+                6 Mapas a la vez (Generalista)
+              </button>
+            </div>
+          </div>
+          <div class="level-buttons">
+            <button class="btn btn-sm level-btn active" data-level="llanura">1. Llanura</button>
+            <button class="btn btn-sm level-btn" data-level="valle">2. Valle</button>
+            <button class="btn btn-sm level-btn" data-level="cumbre">3. Cumbre</button>
+            <button class="btn btn-sm level-btn" data-level="asteroides">4. Meteoritos</button>
+            <button class="btn btn-sm level-btn" data-level="canon">5. Cañón</button>
+            <button class="btn btn-sm level-btn" data-level="aleatorio">6. Aleatorio</button>
+            <button id="btnRegenMap" class="btn btn-sm btn-primary" title="Generar un mapa aleatorio nuevo">
+              Regenerar mapa
+            </button>
+          </div>
+        </div>
+
+        <div class="controls-bar" id="aiControls">
+          <div class="control-group">
+            <span class="label">Velocidad:</span>
+            <button class="btn btn-sm speed-btn active" data-speed="1">1x</button>
+            <button class="btn btn-sm speed-btn" data-speed="5">5x</button>
+            <button class="btn btn-sm speed-btn" data-speed="20">20x</button>
+            <button class="btn btn-sm speed-btn" data-speed="120">Turbo</button>
+          </div>
+
+          <div class="control-group">
+            <button id="btnPause" class="btn btn-sm">Pausar</button>
+            <button id="btnResetAI" class="btn btn-sm btn-danger">Reiniciar IA</button>
+          </div>
+
+          <div class="control-group checkboxes">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkRandomSpawn" />
+              Spawn aleatorio
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkBestOnly" />
+              Solo el mejor
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkShowSensors" checked />
+              Sensores Lidar (8)
+            </label>
+          </div>
+        </div>
+
+        <div class="controls-bar hidden" id="manualControls">
+          <div class="control-group">
+            <span>Controles: <kbd>A</kbd> / <kbd>←</kbd> Girar izq, <kbd>D</kbd> / <kbd>→</kbd> Girar der (360°), <kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Espacio</kbd> Motor</span>
+          </div>
+          <div class="control-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkManualRandom" />
+              Spawn aleatorio
+            </label>
+            <button id="btnResetManual" class="btn btn-sm btn-primary">Reiniciar Cohete (R)</button>
+          </div>
+        </div>
+
+        <section class="panel lab-panel">
+          <div class="lab-header">
+            <div>
+              <h2>Laboratorio de Parámetros de IA</h2>
+              <p class="lab-desc">
+                Ajusta en vivo cómo muta, selecciona y qué premia la evolución. Cambiar de nivel arriba conserva los pesos aprendidos.
+              </p>
+            </div>
+            <div class="preset-group">
+              <span class="label">Experimentos rápidos:</span>
+              <button class="btn btn-sm preset-btn" data-preset="balanced">Equilibrado</button>
+              <button class="btn btn-sm preset-btn" data-preset="chaos">Mutación Loca</button>
+              <button class="btn btn-sm preset-btn" data-preset="nomut">Sin Mutación</button>
+              <button class="btn btn-sm preset-btn" data-preset="eco">Ahorro Extremo</button>
+            </div>
+          </div>
+
+          <div class="lab-grid">
+            <div class="lab-col">
+              <h3>Evolución y Cerebro</h3>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="slPopSize">Población (cohetes / gen)</label>
+                  <span id="valPopSize" class="slider-val">80</span>
+                </div>
+                <input type="range" id="slPopSize" min="20" max="200" step="10" value="80" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="slMutRate">Tasa de mutación</label>
+                  <span id="valMutRate" class="slider-val">12%</span>
+                </div>
+                <input type="range" id="slMutRate" min="0" max="60" step="1" value="12" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="slMutStrength">Fuerza de mutación</label>
+                  <span id="valMutStrength" class="slider-val">0.25</span>
+                </div>
+                <input type="range" id="slMutStrength" min="0.05" max="1.00" step="0.05" value="0.25" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="slElitism">Elitismo (mejores intactos)</label>
+                  <span id="valElitism" class="slider-val">6</span>
+                </div>
+                <input type="range" id="slElitism" min="0" max="20" step="1" value="6" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="selArch">Arquitectura (reinicia IA)</label>
+                </div>
+                <select id="selArch" class="select-input">
+                  <option value="15,2">[15 → 2] Sin capa oculta (lineal)</option>
+                  <option value="15,8,2">[15 → 8 → 2] Cerebro pequeño</option>
+                  <option value="15,14,10,2" selected>[15 → 14 → 10 → 2] Estándar</option>
+                  <option value="15,20,14,2">[15 → 20 → 14 → 2] Cerebro grande</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="lab-col">
+              <h3>Recompensas (¿Qué premia la supervivencia?)</h3>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="slLandBonus">Bonus por aterrizar vivo</label>
+                  <span id="valLandBonus" class="slider-val">1000</span>
+                </div>
+                <input type="range" id="slLandBonus" min="200" max="2500" step="50" value="1000" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="slFuelBonus">Bonus por combustible ahorrado</label>
+                  <span id="valFuelBonus" class="slider-val">500</span>
+                </div>
+                <input type="range" id="slFuelBonus" min="0" max="1500" step="50" value="500" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="slSpeedPen">Penalización por velocidad</label>
+                  <span id="valSpeedPen" class="slider-val">0.9</span>
+                </div>
+                <input type="range" id="slSpeedPen" min="0.2" max="2.5" step="0.1" value="0.9" />
+              </div>
+
+              <div class="lab-tip">
+                <strong>Entrenamiento generalista:</strong> Activa <em>Entrenamiento Mixto</em> en Turbo y observa cómo aprende a esquivar montañas y meteoritos aunque cambie el mapa en cada generación. Luego prueba cambiar manualmente de nivel para comprobar que no "memorizó" un solo camino.
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <aside class="sidebar">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Generación</span>
+            <span class="stat-value" id="statGen">1</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label" id="statLandedLabel">Aterrizados</span>
+            <span class="stat-value" id="statLanded">0 / 80</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Mejor Fitness</span>
+            <span class="stat-value" id="statBestFit">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Mejor Combustible</span>
+            <span class="stat-value" id="statBestFuel">—</span>
+          </div>
+        </div>
+
+        <section class="panel">
+          <h2>Telemetría en vivo (15 Entradas / 2 Salidas)</h2>
+          <div class="telemetry-grid">
+            <div class="tele-col">
+              <h3>Vuelo y Pad (7)</h3>
+              <table class="tele-table">
+                <tbody>
+                  <tr><td>dx (pad X)</td><td id="inDx">0.00</td></tr>
+                  <tr><td>dy (pad Y)</td><td id="inDy">0.00</td></tr>
+                  <tr><td>vx (vel. X)</td><td id="inVx">0.00</td></tr>
+                  <tr><td>vy (vel. Y)</td><td id="inVy">0.00</td></tr>
+                  <tr><td>sin θ (seno)</td><td id="inSin">0.00</td></tr>
+                  <tr><td>cos θ (coseno)</td><td id="inCos">1.00</td></tr>
+                  <tr><td>fuel (comb.)</td><td id="inFuel">1.00</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="tele-col">
+              <h3>Salidas (2)</h3>
+              <table class="tele-table">
+                <tbody>
+                  <tr><td>tilt (giro)</td><td id="outTilt">0.00</td></tr>
+                  <tr><td>thrust (motor)</td><td id="outThrust">0.00</td></tr>
+                </tbody>
+              </table>
+              <p class="tele-note">
+                Aterrizaje seguro:<br />
+                |vx| ≤ 45, |vy| ≤ 65<br />
+                |ángulo| ≤ 12.6° en el pad
+              </p>
+            </div>
+          </div>
+
+          <div class="sensor-strip-wrap">
+            <h3>Sensores Lidar de Proximidad (8 direcciones)</h3>
+            <div id="sensorStrip" class="sensor-strip"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2 id="nnTitle">Red Neuronal en Tiempo Real [15 → 14 → 10 → 2]</h2>
+          <canvas id="nnCanvas" width="380" height="205"></canvas>
+        </section>
+
+        <section class="panel">
+          <h2>Progreso del Fitness por Generación</h2>
+          <canvas id="chartCanvas" width="380" height="145"></canvas>
+        </section>
+      </aside>
+    </main>
+
+    <script src="sim.js"></script>
+    <script src="ai.js"></script>
+    <script src="audio.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>
