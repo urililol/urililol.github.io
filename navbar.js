@@ -4,6 +4,7 @@
   const currentScript = document.currentScript;
   const customTitle = currentScript?.getAttribute("data-title");
   const isOverlay = currentScript?.getAttribute("data-overlay") === "true";
+  const startFixed = currentScript?.getAttribute("data-fixed") === "true";
 
   // Cargar fuente Space Grotesk + Plus Jakarta Sans si la app no la tiene
   if (!document.querySelector('link[href*="Space+Grotesk"]')) {
@@ -23,17 +24,19 @@
       localStorage.getItem("theme") ||
       (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
+    let isFixed = startFixed;
+
     const host = document.createElement("div");
     host.id = "urililol-navbar-host";
     host.style.cssText =
-      "position:fixed;top:0;left:0;right:0;z-index:2147483647;pointer-events:none;";
+      `position:${isFixed ? "fixed" : "absolute"};top:0;left:0;right:0;z-index:2147483647;pointer-events:none;`;
 
     const shadow = host.attachShadow({ mode: "open" });
 
     shadow.innerHTML = `
       <style>
         :host {
-          --nav-bg: rgba(255, 255, 255, 0.84);
+          --nav-bg: rgba(255, 255, 255, 0.86);
           --nav-border: rgba(229, 231, 235, 0.9);
           --nav-text: #111827;
           --nav-muted: #6b7280;
@@ -45,7 +48,7 @@
         }
 
         .wrap.dark {
-          --nav-bg: rgba(13, 16, 23, 0.84);
+          --nav-bg: rgba(13, 16, 23, 0.86);
           --nav-border: rgba(37, 43, 59, 0.95);
           --nav-text: #f3f4f6;
           --nav-muted: #9ca3af;
@@ -79,11 +82,13 @@
           -webkit-backdrop-filter: blur(14px);
           border-bottom: 1px solid var(--nav-border);
           box-shadow: var(--nav-shadow);
-          transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+          transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
         }
 
         .wrap.collapsed .bar {
           transform: translateY(-100%);
+          opacity: 0;
+          pointer-events: none;
         }
 
         .left {
@@ -106,7 +111,7 @@
           display: inline-flex;
           align-items: center;
           flex-shrink: 0;
-          transition: transform 0.18s ease, opacity 0.18s ease;
+          transition: transform 0.18s ease;
         }
 
         .brand:hover {
@@ -171,6 +176,12 @@
           transform: translateY(-1px);
         }
 
+        .btn.active {
+          background: var(--nav-accent-bg);
+          color: var(--nav-accent-text);
+          border-color: #6366f1;
+        }
+
         .btn-home {
           background: var(--nav-accent-bg);
           color: var(--nav-accent-text);
@@ -188,7 +199,7 @@
 
         /* Mini pestaña cuando la barra está oculta */
         .restore-pill {
-          position: fixed;
+          position: absolute;
           top: 10px;
           left: 12px;
           pointer-events: auto;
@@ -250,6 +261,7 @@
             <button class="btn" id="shareBtn" title="Copiar enlace">
               <span>🔗</span><span class="label-hide-sm" id="shareLabel">Compartir</span>
             </button>
+            <button class="btn btn-icon" id="pinBtn" title="Fijar barra al hacer scroll">📌</button>
             <button class="btn btn-icon" id="fsBtn" title="Pantalla completa">⛶</button>
             <button class="btn btn-icon" id="collapseBtn" title="Ocultar barra">▲</button>
           </div>
@@ -273,6 +285,22 @@
       document.body.style.paddingTop = active ? "54px" : prevPaddingTop;
     }
     setSpacing(true);
+
+    // Fijar / desfijar al hacer scroll
+    const pinBtn = shadow.getElementById("pinBtn");
+    function updatePin() {
+      host.style.position = isFixed ? "fixed" : "absolute";
+      pinBtn.classList.toggle("active", isFixed);
+      pinBtn.title = isFixed
+        ? "Desfijar barra (se queda solo arriba)"
+        : "Fijar barra al hacer scroll";
+    }
+    updatePin();
+
+    pinBtn.addEventListener("click", () => {
+      isFixed = !isFixed;
+      updatePin();
+    });
 
     // Ocultar / mostrar barra
     shadow.getElementById("collapseBtn").addEventListener("click", () => {
