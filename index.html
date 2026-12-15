@@ -20,7 +20,12 @@
       --shadow-hover: 0 18px 36px rgba(17, 24, 39, 0.13);
       --pill-bg: #eef2ff;
       --pill-text: #4338ca;
+      --meta-bg: #f3f4f6;
+      --meta-text: #4b5563;
+      --win-bg: #e0f2fe;
+      --win-text: #0369a1;
       --accent: #6366f1;
+      --accent-hover: #4f46e5;
     }
 
     [data-theme="dark"] {
@@ -34,7 +39,12 @@
       --shadow-hover: 0 18px 36px rgba(0, 0, 0, 0.55);
       --pill-bg: #1e2438;
       --pill-text: #a5b4fc;
+      --meta-bg: #1f2536;
+      --meta-text: #cbd5e1;
+      --win-bg: #0c2a42;
+      --win-text: #7dd3fc;
       --accent: #818cf8;
+      --accent-hover: #6366f1;
     }
 
     * {
@@ -59,7 +69,7 @@
       padding: 36px 20px 80px;
     }
 
-    /* Barra superior */
+    /* Barra tema */
     .topbar {
       display: flex;
       justify-content: flex-end;
@@ -90,7 +100,7 @@
     /* Cabecera estilo neal.fun */
     header {
       text-align: center;
-      margin-bottom: 36px;
+      margin-bottom: 32px;
     }
 
     .logo {
@@ -110,7 +120,7 @@
       margin-top: 12px;
       font-size: 1.08rem;
       color: var(--muted);
-      max-width: 520px;
+      max-width: 540px;
       margin-inline: auto;
       line-height: 1.5;
     }
@@ -126,13 +136,49 @@
       font-weight: 700;
     }
 
-    /* Buscador y filtros */
+    /* Controles: selector Web/Escritorio + Buscador + Filtros */
     .controls {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 14px;
-      margin-bottom: 36px;
+      gap: 16px;
+      margin-bottom: 40px;
+    }
+
+    .type-tabs {
+      display: inline-flex;
+      padding: 5px;
+      gap: 4px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+
+    .type-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 700;
+      padding: 9px 18px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+
+    .type-tab:hover {
+      color: var(--text);
+    }
+
+    .type-tab.active {
+      background: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
     }
 
     .search-wrap {
@@ -200,7 +246,49 @@
       border-color: var(--accent);
     }
 
-    /* Cuadrícula de tarjetas */
+    /* Secciones */
+    .section {
+      margin-bottom: 56px;
+    }
+
+    .section:last-of-type {
+      margin-bottom: 0;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .section-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .section-count {
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      color: var(--pill-text);
+    }
+
+    .section-line {
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    /* Cuadrícula y tarjetas */
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
@@ -326,8 +414,70 @@
       transform: translateX(5px);
     }
 
+    /* Estilos específicos para tarjetas de Apps de Escritorio (.exe) */
+    .desktop-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .meta-pill {
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 8px;
+      background: var(--meta-bg);
+      color: var(--meta-text);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .meta-pill.platform {
+      background: var(--win-bg);
+      color: var(--win-text);
+    }
+
+    .download-actions {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .download-btn {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 16px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #6366f1, #4f46e5);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.28);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+    }
+
+    .download-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 22px rgba(99, 102, 241, 0.42);
+      filter: brightness(1.06);
+    }
+
+    .download-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
     .empty {
-      grid-column: 1 / -1;
       text-align: center;
       padding: 60px 20px;
       color: var(--muted);
@@ -339,6 +489,13 @@
       margin-top: 64px;
       color: var(--muted);
       font-size: 0.88rem;
+    }
+
+    @media (max-width: 520px) {
+      .type-tab {
+        padding: 8px 12px;
+        font-size: 0.84rem;
+      }
     }
   </style>
 </head>
@@ -353,19 +510,46 @@
 
     <header>
       <h1 class="logo">urililol</h1>
-      <p class="subtitle">Colección de juegos, experimentos y herramientas web creadas con IA.</p>
+      <p class="subtitle">Colección de juegos, experimentos, herramientas web y apps de escritorio creadas con IA.</p>
       <div class="counter" id="appCounter">0 apps</div>
     </header>
 
     <div class="controls">
+      <div class="type-tabs" id="typeTabs">
+        <button class="type-tab active" data-type="all">✨ Todo</button>
+        <button class="type-tab" data-type="web">🌐 Web</button>
+        <button class="type-tab" data-type="desktop">💻 Escritorio</button>
+      </div>
+
       <div class="search-wrap">
         <span>🔍</span>
         <input type="text" id="searchInput" class="search-input" placeholder="Buscar una app..." />
       </div>
+
       <div class="filters" id="filters"></div>
     </div>
 
-    <main class="grid" id="grid"></main>
+    <main id="content">
+      <section class="section" id="webSection">
+        <div class="section-header">
+          <h2 class="section-title">🌐 Apps Web</h2>
+          <span class="section-count" id="webCount">0</span>
+          <div class="section-line"></div>
+        </div>
+        <div class="grid" id="webGrid"></div>
+      </section>
+
+      <section class="section" id="desktopSection">
+        <div class="section-header">
+          <h2 class="section-title">💻 Apps de Escritorio</h2>
+          <span class="section-count" id="desktopCount">0</span>
+          <div class="section-line"></div>
+        </div>
+        <div class="grid" id="desktopGrid"></div>
+      </section>
+
+      <div class="empty" id="emptyState" style="display:none;"></div>
+    </main>
 
     <footer>
       Hecho por urililol · Alojado gratis en GitHub Pages
@@ -374,27 +558,53 @@
 
   <script>
     // =========================================================================
-    // 👇 AQUÍ AÑADES TUS WEBS (solo copia, pega y cambia los datos de un bloque)
+    // 🌐 AQUÍ AÑADES TUS APPS WEB
     // =========================================================================
     const APPS = [
-        {
+      {
         title: "AI Training",
         description: "Generation training of rocket landing",
         category: "Experimentos",
-        emoji: "🕹️",
+        emoji: "🚀",
         gradient: "linear-gradient(135deg, #10b981, #059669)",
         url: "./AI Training/",
-        isNew: true,
-        image: "./AI Training/portada.jpeg"
-      },
+        isNew: true
+      }
+    ];
+
+    // =========================================================================
+    // 💻 AQUÍ AÑADES TUS APPS DE ESCRITORIO (.exe descargables)
+    // =========================================================================
+    const DESKTOP_APPS = [
+      {
+        title: "Mi App de Escritorio",
+        description: "Ejemplo de programa instalable para Windows. Reemplázalo por tu .exe.",
+        platform: "Windows",         // Ej: "Windows", "Windows 10/11"
+        version: "v1.0",             // Opcional
+        size: "24 MB",               // Opcional
+        emoji: "🖥️",
+        gradient: "linear-gradient(135deg, #3b82f6, #1d4ed8)",
+        // image: "./descargas/portada.png",  <-- Opcional: portada 16:9
+        downloadUrl: "./descargas/mi-app-setup.exe", // O el link de GitHub Releases
+        buttonText: "Descargar .exe",                // Opcional
+        isNew: true
+      }
     ];
     // =========================================================================
 
-    const grid = document.getElementById("grid");
+    const webSection = document.getElementById("webSection");
+    const desktopSection = document.getElementById("desktopSection");
+    const webGrid = document.getElementById("webGrid");
+    const desktopGrid = document.getElementById("desktopGrid");
+    const webCount = document.getElementById("webCount");
+    const desktopCount = document.getElementById("desktopCount");
+    const emptyState = document.getElementById("emptyState");
     const filtersEl = document.getElementById("filters");
     const searchInput = document.getElementById("searchInput");
     const counterEl = document.getElementById("appCounter");
+    const typeTabs = document.querySelectorAll(".type-tab");
 
+    let activeType = "all"; // "all" | "web" | "desktop"
     let activeCategory = "Todas";
     let searchTerm = "";
 
@@ -405,9 +615,10 @@
     }
 
     function renderFilters() {
-      const categories = ["Todas", ...new Set(APPS.map(a => a.category).filter(Boolean))];
       filtersEl.innerHTML = "";
+      if (activeType === "desktop") return;
 
+      const categories = ["Todas", ...new Set(APPS.map(a => a.category).filter(Boolean))];
       if (categories.length <= 2) return;
 
       categories.forEach(cat => {
@@ -417,16 +628,23 @@
         btn.onclick = () => {
           activeCategory = cat;
           renderFilters();
-          renderApps();
+          renderAll();
         };
         filtersEl.appendChild(btn);
       });
     }
 
-    function renderApps() {
-      const filtered = APPS.filter(app => {
+    function renderAll() {
+      const q = searchTerm.trim().toLowerCase();
+
+      const totalWeb = APPS.length;
+      const totalDesktop = DESKTOP_APPS.length;
+      counterEl.textContent =
+        `${totalWeb} ${totalWeb === 1 ? "web" : "webs"} · ${totalDesktop} ${totalDesktop === 1 ? "app de escritorio" : "apps de escritorio"}`;
+
+      // Filtrar Web Apps
+      const filteredWeb = activeType === "desktop" ? [] : APPS.filter(app => {
         const matchesCat = activeCategory === "Todas" || app.category === activeCategory;
-        const q = searchTerm.trim().toLowerCase();
         const matchesSearch = !q ||
           app.title.toLowerCase().includes(q) ||
           app.description.toLowerCase().includes(q) ||
@@ -434,24 +652,27 @@
         return matchesCat && matchesSearch;
       });
 
-      counterEl.textContent = `${APPS.length} ${APPS.length === 1 ? "app disponible" : "apps disponibles"}`;
+      // Filtrar Desktop Apps
+      const filteredDesktop = activeType === "web" ? [] : DESKTOP_APPS.filter(app => {
+        if (activeType === "all" && activeCategory !== "Todas") return false;
+        return !q ||
+          app.title.toLowerCase().includes(q) ||
+          app.description.toLowerCase().includes(q) ||
+          (app.platform && app.platform.toLowerCase().includes(q));
+      });
 
-      if (filtered.length === 0) {
-        grid.innerHTML = `<div class="empty">No se encontró ninguna app con "${escapeHtml(searchTerm)}".</div>`;
-        return;
-      }
-
-      grid.innerHTML = filtered.map(app => {
+      // Pintar Web Apps
+      webSection.style.display = filteredWeb.length > 0 ? "block" : "none";
+      webCount.textContent = filteredWeb.length;
+      webGrid.innerHTML = filteredWeb.map(app => {
         const isExternal = /^https?:\/\//i.test(app.url);
         const targetAttrs = isExternal ? `target="_blank" rel="noopener noreferrer"` : "";
         const bannerStyle = app.gradient
           ? `background: ${app.gradient};`
           : `background: linear-gradient(135deg, #6366f1, #ec4899);`;
-
         const bannerContent = app.image
           ? `<img src="${escapeHtml(app.image)}" alt="${escapeHtml(app.title)}" loading="lazy" />`
           : `<span class="card-emoji">${app.emoji || "🚀"}</span>`;
-
         const newBadge = app.isNew ? `<span class="badge-new">NUEVO</span>` : "";
 
         return `
@@ -462,7 +683,7 @@
             </div>
             <div class="card-body">
               ${app.category ? `<div class="card-cat">${escapeHtml(app.category)}</div>` : ""}
-              <h2 class="card-title">${escapeHtml(app.title)}</h2>
+              <h3 class="card-title">${escapeHtml(app.title)}</h3>
               <p class="card-desc">${escapeHtml(app.description)}</p>
               <div class="card-footer">
                 <span>Abrir app</span>
@@ -472,11 +693,72 @@
           </a>
         `;
       }).join("");
+
+      // Pintar Desktop Apps
+      desktopSection.style.display = filteredDesktop.length > 0 ? "block" : "none";
+      desktopCount.textContent = filteredDesktop.length;
+      desktopGrid.innerHTML = filteredDesktop.map(app => {
+        const bannerStyle = app.gradient
+          ? `background: ${app.gradient};`
+          : `background: linear-gradient(135deg, #3b82f6, #1d4ed8);`;
+        const bannerContent = app.image
+          ? `<img src="${escapeHtml(app.image)}" alt="${escapeHtml(app.title)}" loading="lazy" />`
+          : `<span class="card-emoji">${app.emoji || "💻"}</span>`;
+        const newBadge = app.isNew ? `<span class="badge-new">NUEVO</span>` : "";
+        const btnText = app.buttonText || "Descargar .exe";
+
+        return `
+          <article class="card desktop-card">
+            <div class="card-banner" style="${bannerStyle}">
+              ${bannerContent}
+              ${newBadge}
+            </div>
+            <div class="card-body">
+              <div class="desktop-meta">
+                <span class="meta-pill platform">🪟 ${escapeHtml(app.platform || "Windows")}</span>
+                ${app.version ? `<span class="meta-pill">${escapeHtml(app.version)}</span>` : ""}
+                ${app.size ? `<span class="meta-pill">${escapeHtml(app.size)}</span>` : ""}
+              </div>
+              <h3 class="card-title">${escapeHtml(app.title)}</h3>
+              <p class="card-desc">${escapeHtml(app.description)}</p>
+              <div class="download-actions">
+                <a class="download-btn" href="${escapeHtml(app.downloadUrl)}" download>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="7 10 12 15 17 10"/>
+                    <line x1="12" y1="15" x2="12" y2="3"/>
+                  </svg>
+                  <span>${escapeHtml(btnText)}</span>
+                </a>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      // Estado vacío
+      const nothingShown = filteredWeb.length === 0 && filteredDesktop.length === 0;
+      emptyState.style.display = nothingShown ? "block" : "none";
+      if (nothingShown) {
+        emptyState.textContent = q
+          ? `No se encontró ninguna app con "${searchTerm}".`
+          : "Todavía no hay apps en esta sección.";
+      }
     }
+
+    typeTabs.forEach(tab => {
+      tab.addEventListener("click", () => {
+        activeType = tab.dataset.type;
+        if (activeType === "desktop") activeCategory = "Todas";
+        typeTabs.forEach(t => t.classList.toggle("active", t === tab));
+        renderFilters();
+        renderAll();
+      });
+    });
 
     searchInput.addEventListener("input", e => {
       searchTerm = e.target.value;
-      renderApps();
+      renderAll();
     });
 
     // Modo claro / oscuro
@@ -501,7 +783,9 @@
     });
 
     renderFilters();
-    renderApps();
+    renderAll();
   </script>
+
+  <script src="/navbar.js"></script>
 </body>
 </html>
