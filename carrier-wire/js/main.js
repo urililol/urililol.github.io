@@ -1,5 +1,11 @@
 import { LEVELS } from './levels.js';
-import { createInitialAircraft, stepCountdown, stepFlight } from './physics.js';
+import {
+  createInitialAircraft,
+  createLevelHazards,
+  stepCountdown,
+  stepFlight,
+  stepHazardsIdle,
+} from './physics.js';
 import { GameRenderer } from './renderer.js';
 import { SoundEngine } from './audio.js';
 
@@ -103,6 +109,7 @@ class CarrierWireGame {
     this.totalCampaignTime = 0;
 
     this.jet = createInitialAircraft(LEVELS[0]);
+    this.hazards = createLevelHazards(LEVELS[0]);
     this.input = { up: false, down: false, left: false, right: false };
     this.pointerInputs = new Map();
 
@@ -145,14 +152,14 @@ class CarrierWireGame {
         e.preventDefault();
         this.sound.unlock();
         if (!this.input.left && this.phase === 'FLYING' && this.jet.caughtWireIndex < 0) {
-          this.jet.pitchRate += 0.14;
+          this.jet.pitchRate += 0.07;
         }
         this.input.left = true;
       } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
         e.preventDefault();
         this.sound.unlock();
         if (!this.input.right && this.phase === 'FLYING' && this.jet.caughtWireIndex < 0) {
-          this.jet.pitchRate -= 0.14;
+          this.jet.pitchRate -= 0.07;
         }
         this.input.right = true;
       } else if (e.code === 'Space') {
@@ -341,10 +348,9 @@ class CarrierWireGame {
   _handleSpaceAction() {
     if (this.phase === 'TITLE') {
       this.startSortie(true);
-    } else if (this.phase === 'FLYING' && (this.jet.caughtWireIndex >= 0 || (this.jet.onDeck && !this.jet.bolter))) {
+    } else if (this.phase === 'FLYING' && this.jet.caughtWireIndex >= 0) {
       // Wire already caught! Never restart — record clear and advance straight to next level
-      const wireIdx = this.jet.caughtWireIndex >= 0 ? this.jet.caughtWireIndex : 0;
-      this._recordLevelCleared(wireIdx);
+      this._recordLevelCleared(this.jet.caughtWireIndex);
       this._advanceToNextLevel();
     } else if (this.phase === 'COUNTDOWN' || this.phase === 'FLYING') {
       this.startSortie(false);
@@ -401,6 +407,7 @@ class CarrierWireGame {
     this.lastBeepNum = 4;
     this.goBannerAlpha = 0;
     this.jet = createInitialAircraft(this.currentLevel);
+    this.hazards = createLevelHazards(this.currentLevel);
     this.renderer.clearEffects();
 
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
@@ -442,6 +449,40 @@ class CarrierWireGame {
   _onBolter(pos) {
     this.renderer.addShake(3.5);
     this.renderer.spawnSmoke(pos.x, pos.y, 14);
+  }
+
+  _onHookSkip(info) {
+    this.renderer.addShake(info.reason === 'SKIM' ? 3.5 : 7.5);
+    this.renderer.spawnSparks(info.x, info.y + 0.5, info.reason === 'SKIM' ? 16 : 30, -1, 1.15);
+    if (info.reason !== 'SKIM') {
+      this.renderer.spawnSmoke(info.x, info.y, 14);
+    }
+    this.sound.playHookSkip();
+  }
+
+  _onMissileWarn() {
+    this.sound.playMissileWarning();
+  }
+
+  _onMissileLaunch(m) {
+    this.sound.playMissileLaunch();
+    if (m.kind === 'sam') {
+      this.renderer.spawnSmoke(m.startX, m.startY + 2, 16, 'rgba(215, 232, 240, 0.55)');
+      this.renderer.spawnSparks(m.startX, m.startY + 2, 14, -1, 0.9);
+    }
+  }
+
+  _onFlakBurst(pos) {
+    this.renderer.addShake(2.6);
+    this.renderer.spawnSparks(pos.x, pos.y, 14, -1, 0.85);
+    this.sound.playFlakBurst();
+  }
+
+  _onEngineFail(pos) {
+    this.renderer.addShake(8.0);
+    this.renderer.spawnSparks(pos.x, pos.y, 26, -1, 1.1);
+    this.renderer.spawnSmoke(pos.x, pos.y, 18, 'rgba(42, 48, 56, 0.72)');
+    this.sound.playEngineFailure();
   }
 
   _onVictory(wireIdx) {
@@ -495,6 +536,7 @@ class CarrierWireGame {
       }
 
       stepCountdown(this.jet, lvl, this.countdownElapsed, COUNTDOWN_DURATION);
+      stepHazardsIdle(this.hazards, this.time);
       this.sound.updateEngine(!this.jet.flamedOut, this.jet.engineSpool * 0.7, this.jet.afterburner * 0.5, 0);
 
       if (this.countdownElapsed >= COUNTDOWN_DURATION) {
@@ -506,12 +548,26 @@ class CarrierWireGame {
       this.sortieTime += dt;
       this.goBannerAlpha = Math.max(0, this.goBannerAlpha - dt * 1.15);
 
-      stepFlight(this.jet, lvl, this.input, this.time, this.sortieTime, dt, {
-        onCrash: (reason, tip, impact) => this._onCrash(reason, tip, impact),
-        onWireCatch: (wireIdx, pos) => this._onWireCatch(wireIdx, pos),
-        onBolter: (pos) => this._onBolter(pos),
-        onVictory: (wireIdx) => this._onVictory(wireIdx),
-      });
+      stepFlight(
+        this.jet,
+        lvl,
+        this.input,
+        this.time,
+        this.sortieTime,
+        dt,
+        {
+          onCrash: (reason, tip, impact) => this._onCrash(reason, tip, impact),
+          onWireCatch: (wireIdx, pos) => this._onWireCatch(wireIdx, pos),
+          onHookSkip: (info) => this._onHookSkip(info),
+          onBolter: (pos) => this._onBolter(pos),
+          onVictory: (wireIdx) => this._onVictory(wireIdx),
+          onMissileWarn: (m) => this._onMissileWarn(m),
+          onMissileLaunch: (m) => this._onMissileLaunch(m),
+          onFlakBurst: (pos) => this._onFlakBurst(pos),
+          onEngineFail: (pos) => this._onEngineFail(pos),
+        },
+        this.hazards
+      );
 
       this.sound.updateEngine(
         this.jet.alive && !this.jet.flamedOut,
@@ -520,6 +576,7 @@ class CarrierWireGame {
         this.jet.stallFactor
       );
     } else {
+      stepHazardsIdle(this.hazards, this.time);
       this.sound.updateEngine(false, 0, 0, 0);
     }
 
@@ -528,6 +585,7 @@ class CarrierWireGame {
     this.renderer.render({
       level: lvl,
       jet: this.jet,
+      hazards: this.hazards,
       phase: this.phase,
       time: this.time,
       sortieTime: this.sortieTime,

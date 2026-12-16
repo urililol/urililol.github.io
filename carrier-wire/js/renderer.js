@@ -154,6 +154,11 @@ export class GameRenderer {
   updateEffects(dt, time, sortieTime, level, jet, phase) {
     this.screenShake = Math.max(0, this.screenShake - dt * 24);
 
+    // Subtle cockpit buffet camera micro-shake during strong airframe turbulence
+    if (jet && jet.alive && phase === 'FLYING' && jet.caughtWireIndex < 0 && jet.turbulenceIntensity > 0.45) {
+      this.screenShake = Math.max(this.screenShake, (jet.turbulenceIntensity - 0.35) * 3.8);
+    }
+
     const theme = SKY_THEMES[level.theme] || SKY_THEMES.midnight;
     // Forked lightning flashes & thunder audio callback
     if (theme.lightning) {
@@ -187,8 +192,8 @@ export class GameRenderer {
       });
     }
 
-    // Continuous hook sparks during wire arrest
-    if (jet && jet.caughtWireIndex >= 0 && jet.airspeedKts > 6) {
+    // Continuous hook sparks during wire arrest or rolling across deck before catching a wire
+    if (jet && ((jet.caughtWireIndex >= 0 && jet.airspeedKts > 6) || (jet.onDeck && !jet.bolter && jet.alive))) {
       const hookTip = localToWorld(jet, -16.5, -10.5);
       if (Math.random() < 0.78) {
         this.spawnSparks(hookTip.x, hookTip.y + 1, 2, -1, 0.65);
@@ -197,6 +202,31 @@ export class GameRenderer {
         const wheel = localToWorld(jet, -2, -7.0);
         this.spawnSmoke(wheel.x, wheel.y, 1, 'rgba(210, 230, 238, 0.35)');
       }
+    }
+
+    // Trailing dark smoke from a damaged/lost port engine (single-engine or mid-flight failure)
+    if (
+      jet &&
+      jet.alive &&
+      phase === 'FLYING' &&
+      jet.enginesActive &&
+      !jet.enginesActive[0] &&
+      jet.enginesActive[1] &&
+      jet.x > 0 &&
+      Math.random() < 0.34
+    ) {
+      const nozzle = localToWorld(jet, -21, 0);
+      this.particles.push({
+        kind: 'smoke',
+        x: nozzle.x,
+        y: nozzle.y,
+        vx: (jet.vx || 40) * 0.15 - 12,
+        vy: 1.5 + Math.random() * 4,
+        life: 0.65 + Math.random() * 0.45,
+        maxLife: 1.1,
+        size: 2.8 + Math.random() * 3.5,
+        color: 'rgba(34, 42, 50, 0.56)',
+      });
     }
 
     // High-AoA wingtip condensation vapor trail
@@ -285,7 +315,7 @@ export class GameRenderer {
   }
 
   render(state) {
-    const { level, jet, phase, time, sortieTime, countdownLeft } = state;
+    const { level, jet, hazards, phase, time, sortieTime, countdownLeft } = state;
     const theme = SKY_THEMES[level.theme] || SKY_THEMES.midnight;
     const ctx = this.ctx;
     const tr = this._getTransform();
@@ -327,6 +357,11 @@ export class GameRenderer {
 
     // 8. Piercing Carrier Lights rendered ABOVE blind fog (Red->Green Beacon & Optical Ball halo!)
     this._drawCarrierPiercingLights(ctx, tr, deck, jet, phase, isVictoryLight, blindAlpha, time);
+
+    // 8.5 Combat & Airspace Hazards (Patrol Chopper, AAA Flak, Incoming Missiles)
+    if (hazards) {
+      this._drawHazards(ctx, tr, hazards, phase, time);
+    }
 
     // 9. Vapor Trail & Elastic Arrestor Cable
     this._drawVaporTrail(ctx, tr);
@@ -797,24 +832,29 @@ export class GameRenderer {
       ctx.fillRect(sternL - 1.5, deckY - 5.5, 3, 7.5);
     }
 
-    // Glowing Catch-Zone Deck Strip spanning Wire #1 to Wire #4
-    const zStart = (WORLD.WIRES_REL_X[0] - 8) * sc;
-    const zEnd = (WORLD.WIRES_REL_X[3] + 8) * sc;
-    if (blackoutFlicker > 0.05) {
-      const zoneGrad = ctx.createLinearGradient(0, deckY - 9, 0, deckY + 2);
-      zoneGrad.addColorStop(0, 'rgba(90, 248, 255, 0)');
-      zoneGrad.addColorStop(1, `rgba(95, 248, 255, ${(0.28 * blackoutFlicker).toFixed(2)})`);
-      ctx.fillStyle = zoneGrad;
-      ctx.fillRect(zStart, deckY - 9, zEnd - zStart, 10);
+    // Glowing Catch-Zone Deck Strip spanning ONLY operational arrestor wires!
+    const brokenWires = level.brokenWires || [];
+    const wirePad = WORLD.WIRE_HIT_HALF_X || 4;
+    const activeWires = WORLD.WIRES_REL_X.filter((_, idx) => !brokenWires.includes(idx));
+    if (blackoutFlicker > 0.05 && activeWires.length > 0) {
+      for (const relX of activeWires) {
+        const segStart = (relX - wirePad) * sc;
+        const segEnd = (relX + wirePad) * sc;
+        const zoneGrad = ctx.createLinearGradient(0, deckY - 9, 0, deckY + 2);
+        zoneGrad.addColorStop(0, 'rgba(90, 248, 255, 0)');
+        zoneGrad.addColorStop(1, `rgba(95, 248, 255, ${(0.28 * blackoutFlicker).toFixed(2)})`);
+        ctx.fillStyle = zoneGrad;
+        ctx.fillRect(segStart, deckY - 9, segEnd - segStart, 10);
 
-      ctx.fillStyle = `rgba(120, 252, 255, ${(0.72 * blackoutFlicker).toFixed(2)})`;
-      ctx.fillRect(zStart, deckY - 2.3, zEnd - zStart, 1.8);
+        ctx.fillStyle = `rgba(120, 252, 255, ${(0.72 * blackoutFlicker).toFixed(2)})`;
+        ctx.fillRect(segStart, deckY - 2.3, segEnd - segStart, 1.8);
+      }
     }
 
     // Runway edge lights along deck
     for (let rx = WORLD.STERN_REL_X + 10; rx < WORLD.BOW_REL_X - 8; rx += 18) {
       const lx = rx * sc;
-      const isWireZone = rx >= WORLD.WIRES_REL_X[0] - 8 && rx <= WORLD.WIRES_REL_X[3] + 8;
+      const isWireZone = activeWires.some((wx) => rx >= wx - wirePad && rx <= wx + wirePad);
       const a = (isWireZone ? 0.82 : 0.45) * blackoutFlicker;
       if (a < 0.05) continue;
       ctx.fillStyle = isWireZone ? `rgba(130, 250, 255, ${a})` : `rgba(255, 212, 140, ${a})`;
@@ -823,12 +863,31 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    // 5. The 4 Arrestor Wire Markers (clearly raised & glowing, #3 highlighted)
+    // 5. The 4 Arrestor Wire Markers (clearly raised & glowing, broken wires marked red ✕!)
     for (let i = 0; i < WORLD.WIRES_REL_X.length; i++) {
       const wx = WORLD.WIRES_REL_X[i] * sc;
+      const isBroken = brokenWires.includes(i);
       const isCaught = jet && jet.caughtWireIndex === i;
       const isIdeal = i === 2;
       const vis = isCaught ? 1 : blackoutFlicker;
+
+      if (isBroken) {
+        const blink = 0.55 + 0.45 * Math.sin(time * 7 + i);
+        ctx.fillStyle = `rgba(255, 72, 72, ${(0.75 * blink).toFixed(2)})`;
+        ctx.fillRect(wx - 1.5, deckY - 3.6, 3.0, 3.8);
+        // Crisp red X above broken cable
+        ctx.strokeStyle = `rgba(255, 92, 92, ${(0.92 * blink).toFixed(2)})`;
+        ctx.lineWidth = 1.4;
+        const xy = deckY - 9.5;
+        ctx.beginPath();
+        ctx.moveTo(wx - 3.2, xy - 3.2);
+        ctx.lineTo(wx + 3.2, xy + 3.2);
+        ctx.moveTo(wx + 3.2, xy - 3.2);
+        ctx.lineTo(wx - 3.2, xy + 3.2);
+        ctx.stroke();
+        continue;
+      }
+
       if (vis < 0.08 && !isCaught) continue;
 
       ctx.fillStyle = isCaught
@@ -972,6 +1031,333 @@ export class GameRenderer {
     ctx.fill();
 
     ctx.restore();
+  }
+
+  _drawHazards(ctx, tr, hazards, phase, time) {
+    const sc = tr.scale;
+
+    // 1. Patrol Helicopter (Seahawk with spinning rotor & searchlight)
+    if (hazards.chopper) {
+      const c = hazards.chopper;
+      const cx = tr.wx(c.x);
+      const cy = tr.wy(c.y);
+      const dir = c.facing || -1;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Sweeping downward searchlight beam
+      const sweep = Math.sin(time * 2.2) * 14 * sc;
+      const beamH = Math.max(40, tr.horizonY - cy);
+      const beamGrad = ctx.createLinearGradient(0, 4 * sc, sweep, beamH);
+      beamGrad.addColorStop(0, 'rgba(175, 240, 255, 0.28)');
+      beamGrad.addColorStop(0.55, 'rgba(130, 215, 235, 0.09)');
+      beamGrad.addColorStop(1, 'rgba(110, 195, 220, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(dir * 5 * sc, 3 * sc);
+      ctx.lineTo(sweep - 26 * sc, beamH);
+      ctx.lineTo(sweep + 26 * sc, beamH);
+      ctx.closePath();
+      ctx.fill();
+
+      // Flip fuselage according to travel direction
+      ctx.scale(dir, 1);
+
+      // Fuselage + tail boom silhouette
+      ctx.fillStyle = '#182834';
+      ctx.strokeStyle = 'rgba(170, 225, 240, 0.58)';
+      ctx.lineWidth = Math.max(1, 1.1 * sc);
+      ctx.beginPath();
+      ctx.moveTo(14 * sc, 2 * sc);
+      ctx.lineTo(10 * sc, -3.5 * sc);
+      ctx.lineTo(2 * sc, -5.2 * sc);
+      ctx.lineTo(-8 * sc, -4.5 * sc);
+      ctx.lineTo(-21 * sc, -2.5 * sc);
+      ctx.lineTo(-24 * sc, -7.5 * sc);
+      ctx.lineTo(-22 * sc, -7.5 * sc);
+      ctx.lineTo(-19 * sc, -1 * sc);
+      ctx.lineTo(-7 * sc, 2.2 * sc);
+      ctx.lineTo(9 * sc, 3.6 * sc);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Cockpit glass
+      ctx.fillStyle = 'rgba(145, 232, 255, 0.52)';
+      ctx.beginPath();
+      ctx.moveTo(12.2 * sc, 0.6 * sc);
+      ctx.lineTo(8.8 * sc, -2.6 * sc);
+      ctx.lineTo(3.8 * sc, -2.6 * sc);
+      ctx.lineTo(4.2 * sc, 0.8 * sc);
+      ctx.closePath();
+      ctx.fill();
+
+      // Landing gear wheels / skids
+      ctx.strokeStyle = 'rgba(140, 180, 198, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(-4 * sc, 3.2 * sc);
+      ctx.lineTo(-4 * sc, 6.0 * sc);
+      ctx.moveTo(6 * sc, 3.6 * sc);
+      ctx.lineTo(6 * sc, 6.0 * sc);
+      ctx.moveTo(-7 * sc, 6.0 * sc);
+      ctx.lineTo(9 * sc, 6.0 * sc);
+      ctx.stroke();
+
+      // Main rotor mast & fast-spinning rotor blur
+      ctx.strokeStyle = '#9ac0d0';
+      ctx.beginPath();
+      ctx.moveTo(0, -5 * sc);
+      ctx.lineTo(0, -8.5 * sc);
+      ctx.stroke();
+      const rotorSpan = (18 + 6 * Math.sin(time * 48)) * sc;
+      ctx.strokeStyle = 'rgba(215, 245, 255, 0.68)';
+      ctx.lineWidth = Math.max(1.2, 1.5 * sc);
+      ctx.beginPath();
+      ctx.moveTo(-rotorSpan, -8.5 * sc);
+      ctx.lineTo(rotorSpan, -8.5 * sc);
+      ctx.stroke();
+
+      // Tail rotor blur
+      ctx.strokeStyle = 'rgba(210, 240, 255, 0.55)';
+      ctx.beginPath();
+      ctx.arc(-23 * sc, -6.5 * sc, 3.2 * sc, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Blinking anti-collision red beacon + green nav light
+      if (Math.sin(time * 9) > 0.1) {
+        ctx.fillStyle = '#ff4d4d';
+        ctx.shadowColor = 'rgba(255, 65, 65, 0.9)';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(-18 * sc, -3 * sc, Math.max(1.8, 2.2 * sc), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#6bffb8';
+      ctx.beginPath();
+      ctx.arc(10 * sc, 1.8 * sc, Math.max(1.4, 1.6 * sc), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // 2. Timed Anti-Air Flak Airbursts
+    for (const f of hazards.flakZones || []) {
+      if (f.state === 'SAFE') continue;
+      const fx = tr.wx(f.x);
+      const fy = tr.wy(f.y);
+      const rPx = f.radius * sc;
+
+      ctx.save();
+      if (f.state === 'WARN') {
+        const pulse = 0.55 + 0.45 * Math.sin(time * 22);
+        ctx.strokeStyle = `rgba(255, 175, 72, ${(0.55 + 0.35 * pulse).toFixed(2)})`;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(fx, fy, rPx, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Shrinking lock-on inner ring
+        const innerR = Math.max(4, rPx * (1 - f.stateProgress * 0.8));
+        ctx.strokeStyle = `rgba(255, 95, 65, ${(0.5 + 0.45 * f.stateProgress).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(fx, fy, innerR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crosshair ticks
+        ctx.beginPath();
+        ctx.moveTo(fx - 7, fy);
+        ctx.lineTo(fx + 7, fy);
+        ctx.moveTo(fx, fy - 7);
+        ctx.lineTo(fx, fy + 7);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255, 195, 105, 0.9)';
+        ctx.font = '700 9px "Space Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('FLAK', fx, fy - rPx - 5);
+      } else if (f.state === 'ACTIVE') {
+        const fade = Math.max(0.25, 1 - f.stateProgress * 0.65);
+        // Dark lethal shrapnel cloud + fiery glowing core
+        const cloudGrad = ctx.createRadialGradient(fx, fy, rPx * 0.1, fx, fy, rPx * 1.05);
+        cloudGrad.addColorStop(0, `rgba(255, 240, 180, ${(0.95 * fade).toFixed(2)})`);
+        cloudGrad.addColorStop(0.32, `rgba(255, 120, 42, ${(0.82 * fade).toFixed(2)})`);
+        cloudGrad.addColorStop(0.72, `rgba(55, 36, 32, ${(0.78 * fade).toFixed(2)})`);
+        cloudGrad.addColorStop(1, 'rgba(30, 22, 24, 0)');
+        ctx.fillStyle = cloudGrad;
+        ctx.beginPath();
+        ctx.arc(fx, fy, rPx * 1.05, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Jagged hot shrapnel puffs
+        for (let k = 0; k < 7; k++) {
+          const a = (k / 7) * Math.PI * 2 + f.id * 1.3;
+          const dist = rPx * (0.42 + 0.35 * Math.sin(k * 2.1 + f.stateProgress * 4));
+          ctx.fillStyle = k % 2 === 0 ? `rgba(255, 160, 70, ${(0.7 * fade).toFixed(2)})` : `rgba(28, 32, 38, ${(0.75 * fade).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(fx + Math.cos(a) * dist, fy + Math.sin(a) * dist, rPx * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.strokeStyle = `rgba(255, 92, 62, ${(0.7 * fade).toFixed(2)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(fx, fy, rPx * 0.9, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (f.state === 'SMOKE') {
+        const fade = Math.max(0, 1 - f.stateProgress);
+        const sGrad = ctx.createRadialGradient(fx, fy, 2, fx, fy, rPx * (1.05 + f.stateProgress * 0.35));
+        sGrad.addColorStop(0, `rgba(38, 44, 52, ${(0.52 * fade).toFixed(2)})`);
+        sGrad.addColorStop(1, 'rgba(28, 36, 44, 0)');
+        ctx.fillStyle = sGrad;
+        ctx.beginPath();
+        ctx.arc(fx, fy, rPx * (1.05 + f.stateProgress * 0.35), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 3. Incoming Enemy Missiles (RWR Warning Telegraph + Supersonic Missile + Contrail)
+    if (phase === 'TITLE') return;
+    for (const m of hazards.missiles || []) {
+      // Render fading smoke contrail
+      if (m.trail && m.trail.length > 1) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let i = 1; i < m.trail.length; i++) {
+          const p0 = m.trail[i - 1];
+          const p1 = m.trail[i];
+          const a = Math.max(0, p1.life / 0.72);
+          ctx.strokeStyle = `rgba(230, 240, 248, ${(a * 0.52).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1.2, (1.5 + (1 - a) * 3.8) * sc * 0.7);
+          ctx.beginPath();
+          ctx.moveTo(tr.wx(p0.x), tr.wy(p0.y));
+          ctx.lineTo(tr.wx(p1.x), tr.wy(p1.y));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Telegraph warning chevron + faint projected threat line
+      if (m.state === 'WARNING') {
+        const pulse = 0.55 + 0.45 * Math.sin(time * 24);
+        ctx.save();
+
+        // Projected dotted trajectory line
+        const endX = m.startX + m.vx * 8.5;
+        const endY = m.startY + m.vy * 8.5;
+        ctx.strokeStyle = `rgba(255, 72, 72, ${(0.28 * pulse).toFixed(2)})`;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath();
+        ctx.moveTo(tr.wx(m.startX), tr.wy(m.startY));
+        ctx.lineTo(tr.wx(endX), tr.wy(endY));
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Anchor warning icon cleanly on-screen
+        const ax = m.kind === 'sam'
+          ? Math.max(54, Math.min(tr.w - 54, tr.wx(m.startX)))
+          : tr.w - 42;
+        const ay = m.kind === 'sam'
+          ? Math.min(tr.horizonY - 14, tr.wy(m.startY + 10))
+          : Math.max(46, Math.min(tr.horizonY - 26, tr.wy(m.startY)));
+
+        ctx.translate(ax, ay);
+        ctx.strokeStyle = `rgba(255, 72, 72, ${(0.95 * pulse).toFixed(2)})`;
+        ctx.fillStyle = `rgba(255, 45, 45, ${(0.24 * pulse).toFixed(2)})`;
+        ctx.shadowColor = 'rgba(255, 60, 60, 0.9)';
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, -13);
+        ctx.lineTo(13, 0);
+        ctx.lineTo(0, 13);
+        ctx.lineTo(-13, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffdcdc';
+        ctx.font = '800 10px "Space Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', 0, 3.5);
+        ctx.fillStyle = `rgba(255, 115, 115, ${(0.95 * pulse).toFixed(2)})`;
+        ctx.font = '700 9.5px "Space Mono", monospace';
+        ctx.fillText(m.kind === 'sam' ? 'SAM' : 'MISSILE', 0, -18);
+        ctx.restore();
+      }
+
+      // Active supersonic missile body + fiery exhaust
+      if (m.state === 'ACTIVE') {
+        const mx = tr.wx(m.x);
+        const my = tr.wy(m.y);
+        const angle = Math.atan2(-m.vy, m.vx);
+
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(angle);
+
+        // Fiery rocket exhaust behind missile (-X in local missile frame)
+        const flick = 0.85 + 0.3 * Math.sin(time * 68 + m.id);
+        const flameLen = (18 + 8 * flick) * sc;
+        const fGrad = ctx.createLinearGradient(-7 * sc, 0, -7 * sc - flameLen, 0);
+        fGrad.addColorStop(0, 'rgba(255, 255, 235, 0.98)');
+        fGrad.addColorStop(0.35, 'rgba(255, 150, 45, 0.92)');
+        fGrad.addColorStop(1, 'rgba(255, 55, 20, 0)');
+        ctx.fillStyle = fGrad;
+        ctx.beginPath();
+        ctx.moveTo(-7 * sc, -2.1 * sc);
+        ctx.lineTo(-7 * sc - flameLen, 0);
+        ctx.lineTo(-7 * sc, 2.1 * sc);
+        ctx.closePath();
+        ctx.fill();
+
+        // Exhaust radial glow
+        const halo = ctx.createRadialGradient(-8 * sc, 0, 1, -8 * sc, 0, 14 * sc);
+        halo.addColorStop(0, 'rgba(255, 185, 85, 0.55)');
+        halo.addColorStop(1, 'rgba(255, 70, 30, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(-8 * sc, 0, 14 * sc, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Missile fuselage + red warhead nose + tail fins
+        ctx.fillStyle = '#dcebf2';
+        ctx.beginPath();
+        ctx.moveTo(9.5 * sc, 0);
+        ctx.lineTo(4.5 * sc, -1.9 * sc);
+        ctx.lineTo(-7.2 * sc, -1.9 * sc);
+        ctx.lineTo(-7.2 * sc, 1.9 * sc);
+        ctx.lineTo(4.5 * sc, 1.9 * sc);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ff4b4b';
+        ctx.beginPath();
+        ctx.moveTo(9.5 * sc, 0);
+        ctx.lineTo(4.5 * sc, -1.9 * sc);
+        ctx.lineTo(4.5 * sc, 1.9 * sc);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#9bb8c8';
+        ctx.lineWidth = Math.max(1, 1.3 * sc);
+        ctx.beginPath();
+        ctx.moveTo(-5.5 * sc, -1.8 * sc);
+        ctx.lineTo(-8.2 * sc, -4.6 * sc);
+        ctx.moveTo(-5.5 * sc, 1.8 * sc);
+        ctx.lineTo(-8.2 * sc, 4.6 * sc);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
   }
 
   _traceFighterPath(ctx, sc) {
@@ -1244,18 +1630,21 @@ export class GameRenderer {
 
   _drawWeather(ctx, tr, theme, level, time) {
     const windAbs = Math.abs(level.windX || 0);
-    if (windAbs >= 3) {
+    const turb = level.turbulence || 0;
+    if (windAbs >= 3 || turb >= 0.35) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(200, 240, 250, 0.11)';
-      ctx.lineWidth = 1;
-      const dir = level.windX >= 0 ? 1 : -1;
-      for (let i = 0; i < 18; i++) {
-        const speed = 180 + windAbs * 22;
+      ctx.strokeStyle = turb >= 0.5 ? 'rgba(205, 242, 255, 0.16)' : 'rgba(200, 240, 250, 0.11)';
+      ctx.lineWidth = turb >= 0.65 ? 1.3 : 1;
+      const dir = (level.windX || -3) >= 0 ? 1 : -1;
+      const count = 18 + Math.round(turb * 16);
+      for (let i = 0; i < count; i++) {
+        const speed = 180 + windAbs * 22 + turb * 160;
         const x = (((i * 211 + dir * time * speed) % (tr.w + 200)) + (tr.w + 200)) % (tr.w + 200) - 100;
-        const y = ((i * 83) % (tr.horizonY - 30)) + 20;
+        const baseY = ((i * 83) % (tr.horizonY - 30)) + 20;
+        const chopY = turb > 0 ? Math.sin(time * 7.5 + i * 2.3) * turb * 16 : 2;
         ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + dir * (36 + windAbs * 4), y + 2);
+        ctx.moveTo(x, baseY);
+        ctx.lineTo(x + dir * (36 + windAbs * 4 + turb * 22), baseY + chopY);
         ctx.stroke();
       }
       ctx.restore();
@@ -1437,10 +1826,30 @@ export class GameRenderer {
 
     const valX = col2X + (compact ? 54 : 78);
     ctx.font = valFont;
-    ctx.fillStyle = speedKts < 100 && phase === 'FLYING' ? '#ff7c7c' : '#ffffff';
+    let speedColor = '#ffffff';
+    if (phase === 'FLYING') {
+      if (speedKts < 105 || speedKts > WORLD.MAX_SURVIVE_GROUND_KTS) speedColor = '#ff6b6b';
+      else if (speedKts > WORLD.MAX_SAFE_GROUND_KTS) speedColor = '#ffb357';
+      else if (speedKts >= 112 && speedKts <= 145) speedColor = '#a8ffe0';
+    }
+    ctx.fillStyle = speedColor;
     ctx.fillText(`${String(speedKts).padStart(3, ' ')} KTS`, valX, startRowY);
+
     ctx.fillStyle = '#ffffff';
     ctx.fillText(`${String(altFt).padStart(4, ' ')} FT`, valX, startRowY + rowGap);
+
+    // Live vertical sink rate readout next to ALTITUDE (when viewport has room before attitude indicator)
+    if (w >= 960 && jet && phase === 'FLYING' && jet.caughtWireIndex < 0) {
+      const sinkFpm = Math.round(jet.sinkRateFpm || 0);
+      const vsX = valX + 66;
+      ctx.font = '700 10.5px "Space Mono", monospace';
+      if (sinkFpm > 2650) ctx.fillStyle = '#ff6b6b';
+      else if (sinkFpm > 2050) ctx.fillStyle = '#ffb357';
+      else ctx.fillStyle = 'rgba(185, 232, 245, 0.72)';
+      const vsSign = sinkFpm > 30 ? '↓' : sinkFpm < -30 ? '↑' : ' ';
+      ctx.fillText(`${vsSign}${Math.abs(sinkFpm)} FPM`, vsX, startRowY + rowGap);
+      ctx.font = valFont;
+    }
 
     const barX = col2X + (compact ? 46 : 60);
     const barH = compact ? 5.5 : 7;
@@ -1518,9 +1927,18 @@ export class GameRenderer {
       } else if (jet && jet.bolter) {
         statusText = 'BOLTER!';
         statusColor = '#ffd17a';
+      } else if (jet && jet.warningTimer > 0 && jet.warningText) {
+        statusText = jet.warningText;
+        statusColor = jet.warningColor || '#ff6b6b';
+      } else if (jet && jet.hookBounceTimer > 0) {
+        statusText = 'HOOK SKIP!';
+        statusColor = '#ff9f43';
       } else if (jet && jet.stallFactor > 0.55) {
         statusText = 'STALL!';
         statusColor = '#ff7c7c';
+      } else if (jet && jet.turbulenceIntensity > 0.68) {
+        statusText = 'TURBULENCE!';
+        statusColor = '#ffc86b';
       } else {
         statusText = 'GO!';
       }
