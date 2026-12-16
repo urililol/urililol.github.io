@@ -244,10 +244,10 @@
       <div class="wrap ${savedTheme === "dark" ? "dark" : ""}" id="wrap">
         <nav class="bar">
           <div class="left">
-            <a class="brand" href="/" title="Volver al menú principal">urililol</a>
+            <a class="brand" href="/" title="Volver al menú principal">uri</a>
             ${
               isHome
-                ? `<span class="pill-tag">✨ Hub de Apps</span>`
+                ? `<span class="pill-tag">✨ Biblioteca apps</span>`
                 : `<span class="sep">/</span><span class="app-name" id="appName"></span>`
             }
           </div>
@@ -268,7 +268,7 @@
         </nav>
 
         <button class="restore-pill" id="restoreBtn" title="Mostrar barra">
-          <span class="grad">urililol</span>
+          <span class="grad">uri</span>
           <span class="chev">▾</span>
         </button>
       </div>
