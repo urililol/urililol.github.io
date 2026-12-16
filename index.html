@@ -26,6 +26,15 @@
       --win-text: #0369a1;
       --accent: #6366f1;
       --accent-hover: #4f46e5;
+      /* Dorado para destacados */
+      --gold: #d97706;
+      --gold-bright: #f59e0b;
+      --gold-border: rgba(245, 158, 11, 0.68);
+      --gold-bg: #fffbeb;
+      --gold-pill-bg: #fef3c7;
+      --gold-pill-text: #b45309;
+      --gold-shadow: 0 8px 28px rgba(245, 158, 11, 0.16);
+      --gold-shadow-hover: 0 20px 42px rgba(245, 158, 11, 0.3);
     }
 
     [data-theme="dark"] {
@@ -45,6 +54,15 @@
       --win-text: #7dd3fc;
       --accent: #818cf8;
       --accent-hover: #6366f1;
+      /* Dorado modo oscuro */
+      --gold: #fbbf24;
+      --gold-bright: #f59e0b;
+      --gold-border: rgba(251, 191, 36, 0.58);
+      --gold-bg: #1f1a10;
+      --gold-pill-bg: rgba(245, 158, 11, 0.18);
+      --gold-pill-text: #fcd34d;
+      --gold-shadow: 0 8px 28px rgba(245, 158, 11, 0.14);
+      --gold-shadow-hover: 0 20px 42px rgba(245, 158, 11, 0.3);
     }
 
     * {
@@ -136,7 +154,7 @@
       font-weight: 700;
     }
 
-    /* Controles: selector Web/Escritorio + Buscador + Filtros */
+    /* Controles */
     .controls {
       display: flex;
       flex-direction: column;
@@ -288,17 +306,35 @@
       background: var(--border);
     }
 
+    /* Cabecera sección Destacados en dorado */
+    .section-header.featured-header .section-title {
+      background: linear-gradient(135deg, #d97706 0%, #f59e0b 55%, #fbbf24 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .section-header.featured-header .section-count {
+      background: var(--gold-pill-bg);
+      color: var(--gold-pill-text);
+      border: 1px solid var(--gold-border);
+    }
+
+    .section-header.featured-header .section-line {
+      height: 2px;
+      background: linear-gradient(90deg, var(--gold-border), transparent);
+    }
+
     /* Cuadrícula y tarjetas */
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
       gap: 24px;
     }
 
     .card {
       display: flex;
       flex-direction: column;
-      text-decoration: none;
       color: inherit;
       background: var(--surface);
       border: 1px solid var(--border);
@@ -317,6 +353,18 @@
       border-color: rgba(99, 102, 241, 0.45);
     }
 
+    /* Tarjeta Destacada en dorado */
+    .card.featured {
+      border: 1.5px solid var(--gold-border);
+      background: linear-gradient(180deg, var(--gold-bg) 0%, var(--surface) 45%);
+      box-shadow: var(--gold-shadow);
+    }
+
+    .card.featured:hover {
+      border-color: var(--gold-bright);
+      box-shadow: var(--gold-shadow-hover);
+    }
+
     .card-banner {
       height: 155px;
       display: flex;
@@ -324,6 +372,7 @@
       justify-content: center;
       position: relative;
       overflow: hidden;
+      cursor: pointer;
     }
 
     .card-banner img {
@@ -348,6 +397,23 @@
       transform: scale(1.16) rotate(-5deg);
     }
 
+    .badge-featured {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 55%, #d97706 100%);
+      color: #1c1917;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 4px 11px;
+      border-radius: 999px;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.45);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
     .badge-new {
       position: absolute;
       top: 12px;
@@ -369,13 +435,45 @@
       flex: 1;
     }
 
+    .card-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
     .card-cat {
-      font-size: 0.74rem;
+      font-size: 0.73rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--accent);
-      margin-bottom: 6px;
+      background: var(--pill-bg);
+      padding: 3px 9px;
+      border-radius: 8px;
+    }
+
+    .card.featured .card-cat {
+      background: var(--gold-pill-bg);
+      color: var(--gold-pill-text);
+    }
+
+    .meta-pill {
+      font-size: 0.73rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 8px;
+      background: var(--meta-bg);
+      color: var(--meta-text);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .meta-pill.platform {
+      background: var(--win-bg);
+      color: var(--win-text);
     }
 
     .card-title {
@@ -393,88 +491,87 @@
       flex: 1;
     }
 
-    .card-footer {
+    /* Botones de acción en todas las tarjetas (Abrir/Descargar + Detalles) */
+    .card-actions {
       margin-top: 18px;
       padding-top: 14px;
       border-top: 1px solid var(--border);
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      font-size: 0.88rem;
-      font-weight: 700;
-      color: var(--accent);
+      gap: 8px;
     }
 
-    .card-arrow {
-      display: inline-block;
-      transition: transform 0.2s ease;
-    }
-
-    .card:hover .card-arrow {
-      transform: translateX(5px);
-    }
-
-    /* Estilos específicos para tarjetas de Apps de Escritorio (.exe) */
-    .desktop-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 10px;
-    }
-
-    .meta-pill {
-      font-size: 0.74rem;
-      font-weight: 700;
-      padding: 3px 9px;
-      border-radius: 8px;
-      background: var(--meta-bg);
-      color: var(--meta-text);
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-    }
-
-    .meta-pill.platform {
-      background: var(--win-bg);
-      color: var(--win-text);
-    }
-
-    .download-actions {
-      margin-top: 18px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .download-btn {
+    .action-primary {
       flex: 1;
+      min-width: 0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      padding: 11px 16px;
+      gap: 7px;
+      padding: 10px 13px;
       border-radius: 12px;
       background: linear-gradient(135deg, #6366f1, #4f46e5);
       color: #ffffff;
       text-decoration: none;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       font-weight: 700;
-      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.28);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.25);
       transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
     }
 
-    .download-btn:hover {
+    .action-primary:hover {
       transform: translateY(-2px);
-      box-shadow: 0 8px 22px rgba(99, 102, 241, 0.42);
+      box-shadow: 0 8px 22px rgba(99, 102, 241, 0.4);
       filter: brightness(1.06);
     }
 
-    .download-btn svg {
-      width: 17px;
-      height: 17px;
+    .card.featured .action-primary {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.32);
+    }
+
+    .card.featured .action-primary:hover {
+      box-shadow: 0 8px 22px rgba(245, 158, 11, 0.48);
+    }
+
+    .action-primary svg,
+    .action-details svg {
+      width: 16px;
+      height: 16px;
       flex-shrink: 0;
+    }
+
+    .action-details {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--meta-bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .action-details:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .card.featured .action-details:hover {
+      border-color: var(--gold-bright);
+      color: var(--gold);
     }
 
     .empty {
@@ -491,10 +588,287 @@
       font-size: 0.88rem;
     }
 
+    /* ================= MODAL DE DETALLES ================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: rgba(10, 13, 22, 0.68);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.22s ease, visibility 0.22s ease;
+    }
+
+    .modal-backdrop.open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 740px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45);
+      transform: translateY(16px) scale(0.97);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .modal-backdrop.open .modal-box {
+      transform: translateY(0) scale(1);
+    }
+
+    .modal-box.featured {
+      border: 1.5px solid var(--gold-border);
+    }
+
+    .modal-head {
+      padding: 20px 24px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      z-index: 2;
+    }
+
+    .modal-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .modal-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.6rem;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .modal-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .modal-badge-gold {
+      background: linear-gradient(135deg, #f59e0b, #fbbf24);
+      color: #1c1917;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    .modal-close {
+      border: 1px solid var(--border);
+      background: var(--meta-bg);
+      color: var(--text);
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .modal-close:hover {
+      background: var(--border);
+      transform: scale(1.05);
+    }
+
+    .modal-body {
+      padding: 22px 24px 24px;
+    }
+
+    /* Galería dentro del modal */
+    .gallery-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 16px;
+      overflow: hidden;
+      background: var(--meta-bg);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+
+    .gallery-stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      cursor: zoom-in;
+    }
+
+    .gallery-placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 5rem;
+    }
+
+    .gallery-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(17, 24, 39, 0.72);
+      color: #ffffff;
+      font-size: 1.3rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(4px);
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .gallery-nav:hover {
+      background: rgba(17, 24, 39, 0.92);
+      transform: translateY(-50%) scale(1.08);
+    }
+
+    .gallery-prev { left: 12px; }
+    .gallery-next { right: 12px; }
+
+    .gallery-counter {
+      position: absolute;
+      bottom: 10px;
+      right: 12px;
+      background: rgba(17, 24, 39, 0.75);
+      color: #ffffff;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      backdrop-filter: blur(4px);
+    }
+
+    .gallery-thumbs {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 18px;
+    }
+
+    .gallery-thumb {
+      width: 84px;
+      height: 50px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 2px solid transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+      opacity: 0.65;
+      padding: 0;
+      background: none;
+      transition: opacity 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .gallery-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .gallery-thumb.active,
+    .gallery-thumb:hover {
+      opacity: 1;
+      border-color: var(--accent);
+    }
+
+    .modal-section-label {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      margin-top: 16px;
+    }
+
+    .modal-desc {
+      font-size: 0.98rem;
+      line-height: 1.65;
+      color: var(--text);
+      white-space: pre-line;
+    }
+
+    .modal-features {
+      list-style: none;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .modal-features li {
+      font-size: 0.9rem;
+      color: var(--text);
+      background: var(--meta-bg);
+      padding: 8px 12px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .modal-features li::before {
+      content: "✓";
+      color: var(--accent);
+      font-weight: 800;
+    }
+
+    .modal-foot {
+      padding: 16px 24px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .modal-foot .action-primary {
+      flex: 0 1 auto;
+      padding: 11px 22px;
+    }
+
     @media (max-width: 520px) {
       .type-tab {
         padding: 8px 12px;
         font-size: 0.84rem;
+      }
+      .modal-head, .modal-body, .modal-foot {
+        padding-inline: 16px;
       }
     }
   </style>
@@ -530,6 +904,15 @@
     </div>
 
     <main id="content">
+      <section class="section" id="featuredSection" style="display:none;">
+        <div class="section-header featured-header">
+          <h2 class="section-title">⭐ Destacados</h2>
+          <span class="section-count" id="featuredCount">0</span>
+          <div class="section-line"></div>
+        </div>
+        <div class="grid" id="featuredGrid"></div>
+      </section>
+
       <section class="section" id="webSection">
         <div class="section-header">
           <h2 class="section-title">🌐 Apps Web</h2>
@@ -556,21 +939,26 @@
     </footer>
   </div>
 
+  <!-- Modal de Detalles -->
+  <div class="modal-backdrop" id="detailsModal" aria-hidden="true">
+    <div class="modal-box" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div class="modal-title-wrap">
+          <div class="modal-badges" id="modalBadges"></div>
+          <h3 class="modal-title" id="modalTitle"></h3>
+        </div>
+        <button class="modal-close" id="modalClose" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
   <script>
     // =========================================================================
     // 🌐 AQUÍ AÑADES TUS APPS WEB
     // =========================================================================
     const APPS = [
-      {
-        title: "AI Training",
-        description: "Generation training of rocket landing",
-        category: "Experimentos",
-        emoji: "🚀",
-        gradient: "linear-gradient(135deg, #10b981, #059669)",
-        url: "./AI Training/",
-        isNew: true,
-        image: "./AI Training/portada.jpeg"
-      },
       {
         title: "Carrier Wire",
         description: "Aircraft carrier landing game",
@@ -579,9 +967,33 @@
         gradient: "linear-gradient(135deg, #10b981, #059669)",
         url: "./carrier-wire/",
         isNew: true,
-        image: "./carrier-wire/portada.jpeg"
+        featured: true, // 👈 true = aparece arriba en dorado como Destacado
+        image: "./carrier-wire/portada.jpeg",
+        details: "Aterriza tu caza en la cubierta de un portaaviones controlando la velocidad, el ángulo y el gancho de frenado.",
+        features: [
+          "Física de aterrizaje realista",
+          "Jugable directo en el navegador"
+        ],
+        screenshots: [
+          "./carrier-wire/portada.jpeg"
+          // Añade aquí más imágenes que subas, ej: "./carrier-wire/captura1.png"
+        ]
+      },
+      {
+        title: "AI Training",
+        description: "Generation training of rocket landing",
+        category: "Experimentos",
+        emoji: "🚀",
+        gradient: "linear-gradient(135deg, #10b981, #059669)",
+        url: "./AI Training/",
+        isNew: false,
+        featured: false,
+        image: "./AI Training/portada.jpeg",
+        details: "Simulación donde una IA aprende generación tras generación a aterrizar un cohete de forma autónoma.",
+        screenshots: [
+          "./AI Training/portada.jpeg"
+        ]
       }
-      
     ];
 
     // =========================================================================
@@ -591,24 +1003,36 @@
       {
         title: "Vinyl Vault",
         description: "Tracking vinyl app",
-        platform: "Windows",         // Ej: "Windows", "Windows 10/11"
-        version: "v1.0",             // Opcional
-        size: "2 MB",               // Opcional
+        platform: "Windows",
+        version: "v1.0",
+        size: "2 MB",
         emoji: "🖥️",
         gradient: "linear-gradient(135deg, #3b82f6, #1d4ed8)",
-        // image: "./descargas/portada.png",  <-- Opcional: portada 16:9
-        downloadUrl: "./Descargas/VinylVault_Setup.exe", // O el link de GitHub Releases
-        buttonText: "Descargar instalable .exe",                // Opcional
+        downloadUrl: "./Descargas/VinylVault_Setup.exe",
+        buttonText: "Descargar .exe",
         isNew: true,
-        image: "./Descargas/VinylVault.jpeg"
+        featured: false, // 👈 Pon true para destacarla arriba en dorado
+        image: "./Descargas/VinylVault.jpeg",
+        details: "Aplicación de escritorio para Windows diseñada para organizar, valorar y llevar el seguimiento de tu colección de vinilos.",
+        features: [
+          "Instalador rápido para Windows",
+          "Seguimiento de colección de vinilos"
+        ],
+        screenshots: [
+          "./Descargas/VinylVault.jpeg"
+          // Añade aquí más capturas, ej: "./Descargas/vinylvault-1.png"
+        ]
       }
     ];
     // =========================================================================
 
+    const featuredSection = document.getElementById("featuredSection");
     const webSection = document.getElementById("webSection");
     const desktopSection = document.getElementById("desktopSection");
+    const featuredGrid = document.getElementById("featuredGrid");
     const webGrid = document.getElementById("webGrid");
     const desktopGrid = document.getElementById("desktopGrid");
+    const featuredCount = document.getElementById("featuredCount");
     const webCount = document.getElementById("webCount");
     const desktopCount = document.getElementById("desktopCount");
     const emptyState = document.getElementById("emptyState");
@@ -616,15 +1040,109 @@
     const searchInput = document.getElementById("searchInput");
     const counterEl = document.getElementById("appCounter");
     const typeTabs = document.querySelectorAll(".type-tab");
+    const contentEl = document.getElementById("content");
+
+    // Elementos del Modal
+    const detailsModal = document.getElementById("detailsModal");
+    const modalBox = document.getElementById("modalBox");
+    const modalBadges = document.getElementById("modalBadges");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalBody = document.getElementById("modalBody");
+    const modalFoot = document.getElementById("modalFoot");
+    const modalClose = document.getElementById("modalClose");
 
     let activeType = "all"; // "all" | "web" | "desktop"
     let activeCategory = "Todas";
     let searchTerm = "";
+    let currentGallery = [];
+    let currentSlide = 0;
 
     function escapeHtml(text) {
       const div = document.createElement("div");
       div.textContent = text;
       return div.innerHTML;
+    }
+
+    const INFO_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
+    const DOWNLOAD_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+    const PLAY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+
+    function buildCardHtml(item) {
+      const { type, index, data: app } = item;
+      const isWeb = type === "web";
+      const isFeatured = Boolean(app.featured);
+      const bannerStyle = app.gradient
+        ? `background: ${app.gradient};`
+        : isWeb
+          ? `background: linear-gradient(135deg, #6366f1, #ec4899);`
+          : `background: linear-gradient(135deg, #3b82f6, #1d4ed8);`;
+
+      const bannerContent = app.image
+        ? `<img src="${escapeHtml(app.image)}" alt="${escapeHtml(app.title)}" loading="lazy" />`
+        : `<span class="card-emoji">${app.emoji || (isWeb ? "🚀" : "💻")}</span>`;
+
+      const featuredBadge = isFeatured ? `<span class="badge-featured">★ DESTACADO</span>` : "";
+      const newBadge = app.isNew ? `<span class="badge-new">NUEVO</span>` : "";
+
+      let metaHtml = "";
+      if (isWeb) {
+        metaHtml = `
+          <div class="card-meta-row">
+            ${app.category ? `<span class="card-cat">${escapeHtml(app.category)}</span>` : ""}
+            ${isFeatured ? `<span class="meta-pill">🌐 Web</span>` : ""}
+          </div>
+        `;
+      } else {
+        metaHtml = `
+          <div class="card-meta-row">
+            <span class="meta-pill platform">🪟 ${escapeHtml(app.platform || "Windows")}</span>
+            ${app.version ? `<span class="meta-pill">${escapeHtml(app.version)}</span>` : ""}
+            ${app.size ? `<span class="meta-pill">${escapeHtml(app.size)}</span>` : ""}
+          </div>
+        `;
+      }
+
+      let primaryActionHtml = "";
+      if (isWeb) {
+        const isExternal = /^https?:\/\//i.test(app.url);
+        const targetAttrs = isExternal ? `target="_blank" rel="noopener noreferrer"` : "";
+        primaryActionHtml = `
+          <a class="action-primary" href="${escapeHtml(app.url)}" ${targetAttrs}>
+            <span>Abrir app</span>
+            ${PLAY_ICON}
+          </a>
+        `;
+      } else {
+        const btnText = app.buttonText || "Descargar .exe";
+        primaryActionHtml = `
+          <a class="action-primary" href="${escapeHtml(app.downloadUrl)}" download>
+            ${DOWNLOAD_ICON}
+            <span>${escapeHtml(btnText)}</span>
+          </a>
+        `;
+      }
+
+      return `
+        <article class="card ${isFeatured ? "featured" : ""}">
+          <div class="card-banner" style="${bannerStyle}" data-detail-type="${type}" data-detail-index="${index}" title="Ver detalles">
+            ${bannerContent}
+            ${featuredBadge}
+            ${newBadge}
+          </div>
+          <div class="card-body">
+            ${metaHtml}
+            <h3 class="card-title">${escapeHtml(app.title)}</h3>
+            <p class="card-desc">${escapeHtml(app.description)}</p>
+            <div class="card-actions">
+              ${primaryActionHtml}
+              <button class="action-details" type="button" data-detail-type="${type}" data-detail-index="${index}">
+                ${INFO_ICON}
+                <span>Detalles</span>
+              </button>
+            </div>
+          </div>
+        </article>
+      `;
     }
 
     function renderFilters() {
@@ -655,102 +1173,66 @@
       counterEl.textContent =
         `${totalWeb} ${totalWeb === 1 ? "web" : "webs"} · ${totalDesktop} ${totalDesktop === 1 ? "app de escritorio" : "apps de escritorio"}`;
 
-      // Filtrar Web Apps
-      const filteredWeb = activeType === "desktop" ? [] : APPS.filter(app => {
-        const matchesCat = activeCategory === "Todas" || app.category === activeCategory;
-        const matchesSearch = !q ||
-          app.title.toLowerCase().includes(q) ||
-          app.description.toLowerCase().includes(q) ||
-          (app.category && app.category.toLowerCase().includes(q));
-        return matchesCat && matchesSearch;
-      });
+      // Filtrar Web Apps manteniendo su índice real
+      const webItems = activeType === "desktop" ? [] : APPS
+        .map((data, index) => ({ type: "web", index, data }))
+        .filter(({ data: app }) => {
+          const matchesCat = activeCategory === "Todas" || app.category === activeCategory;
+          const matchesSearch = !q ||
+            app.title.toLowerCase().includes(q) ||
+            app.description.toLowerCase().includes(q) ||
+            (app.details && app.details.toLowerCase().includes(q)) ||
+            (app.category && app.category.toLowerCase().includes(q));
+          return matchesCat && matchesSearch;
+        });
 
-      // Filtrar Desktop Apps
-      const filteredDesktop = activeType === "web" ? [] : DESKTOP_APPS.filter(app => {
-        if (activeType === "all" && activeCategory !== "Todas") return false;
-        return !q ||
-          app.title.toLowerCase().includes(q) ||
-          app.description.toLowerCase().includes(q) ||
-          (app.platform && app.platform.toLowerCase().includes(q));
-      });
+      // Filtrar Desktop Apps manteniendo su índice real
+      const desktopItems = activeType === "web" ? [] : DESKTOP_APPS
+        .map((data, index) => ({ type: "desktop", index, data }))
+        .filter(({ data: app }) => {
+          if (activeType === "all" && activeCategory !== "Todas") return false;
+          return !q ||
+            app.title.toLowerCase().includes(q) ||
+            app.description.toLowerCase().includes(q) ||
+            (app.details && app.details.toLowerCase().includes(q)) ||
+            (app.platform && app.platform.toLowerCase().includes(q));
+        });
+
+      // En "Todo": Destacados arriba y el resto en sus secciones (sin duplicar tarjetas)
+      // En "Web" o "Escritorio": Destacados ordenados primero en dorado
+      let featuredList = [];
+      let shownWeb = [];
+      let shownDesktop = [];
+
+      if (activeType === "all") {
+        featuredList = [
+          ...webItems.filter(i => i.data.featured),
+          ...desktopItems.filter(i => i.data.featured)
+        ];
+        shownWeb = webItems.filter(i => !i.data.featured);
+        shownDesktop = desktopItems.filter(i => !i.data.featured);
+      } else {
+        shownWeb = [...webItems].sort((a, b) => Number(Boolean(b.data.featured)) - Number(Boolean(a.data.featured)));
+        shownDesktop = [...desktopItems].sort((a, b) => Number(Boolean(b.data.featured)) - Number(Boolean(a.data.featured)));
+      }
+
+      // Pintar Destacados
+      featuredSection.style.display = featuredList.length > 0 ? "block" : "none";
+      featuredCount.textContent = featuredList.length;
+      featuredGrid.innerHTML = featuredList.map(buildCardHtml).join("");
 
       // Pintar Web Apps
-      webSection.style.display = filteredWeb.length > 0 ? "block" : "none";
-      webCount.textContent = filteredWeb.length;
-      webGrid.innerHTML = filteredWeb.map(app => {
-        const isExternal = /^https?:\/\//i.test(app.url);
-        const targetAttrs = isExternal ? `target="_blank" rel="noopener noreferrer"` : "";
-        const bannerStyle = app.gradient
-          ? `background: ${app.gradient};`
-          : `background: linear-gradient(135deg, #6366f1, #ec4899);`;
-        const bannerContent = app.image
-          ? `<img src="${escapeHtml(app.image)}" alt="${escapeHtml(app.title)}" loading="lazy" />`
-          : `<span class="card-emoji">${app.emoji || "🚀"}</span>`;
-        const newBadge = app.isNew ? `<span class="badge-new">NUEVO</span>` : "";
-
-        return `
-          <a class="card" href="${escapeHtml(app.url)}" ${targetAttrs}>
-            <div class="card-banner" style="${bannerStyle}">
-              ${bannerContent}
-              ${newBadge}
-            </div>
-            <div class="card-body">
-              ${app.category ? `<div class="card-cat">${escapeHtml(app.category)}</div>` : ""}
-              <h3 class="card-title">${escapeHtml(app.title)}</h3>
-              <p class="card-desc">${escapeHtml(app.description)}</p>
-              <div class="card-footer">
-                <span>Abrir app</span>
-                <span class="card-arrow">→</span>
-              </div>
-            </div>
-          </a>
-        `;
-      }).join("");
+      webSection.style.display = shownWeb.length > 0 ? "block" : "none";
+      webCount.textContent = shownWeb.length;
+      webGrid.innerHTML = shownWeb.map(buildCardHtml).join("");
 
       // Pintar Desktop Apps
-      desktopSection.style.display = filteredDesktop.length > 0 ? "block" : "none";
-      desktopCount.textContent = filteredDesktop.length;
-      desktopGrid.innerHTML = filteredDesktop.map(app => {
-        const bannerStyle = app.gradient
-          ? `background: ${app.gradient};`
-          : `background: linear-gradient(135deg, #3b82f6, #1d4ed8);`;
-        const bannerContent = app.image
-          ? `<img src="${escapeHtml(app.image)}" alt="${escapeHtml(app.title)}" loading="lazy" />`
-          : `<span class="card-emoji">${app.emoji || "💻"}</span>`;
-        const newBadge = app.isNew ? `<span class="badge-new">NUEVO</span>` : "";
-        const btnText = app.buttonText || "Descargar .exe";
-
-        return `
-          <article class="card desktop-card">
-            <div class="card-banner" style="${bannerStyle}">
-              ${bannerContent}
-              ${newBadge}
-            </div>
-            <div class="card-body">
-              <div class="desktop-meta">
-                <span class="meta-pill platform">🪟 ${escapeHtml(app.platform || "Windows")}</span>
-                ${app.version ? `<span class="meta-pill">${escapeHtml(app.version)}</span>` : ""}
-                ${app.size ? `<span class="meta-pill">${escapeHtml(app.size)}</span>` : ""}
-              </div>
-              <h3 class="card-title">${escapeHtml(app.title)}</h3>
-              <p class="card-desc">${escapeHtml(app.description)}</p>
-              <div class="download-actions">
-                <a class="download-btn" href="${escapeHtml(app.downloadUrl)}" download>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <polyline points="7 10 12 15 17 10"/>
-                    <line x1="12" y1="15" x2="12" y2="3"/>
-                  </svg>
-                  <span>${escapeHtml(btnText)}</span>
-                </a>
-              </div>
-            </div>
-          </article>
-        `;
-      }).join("");
+      desktopSection.style.display = shownDesktop.length > 0 ? "block" : "none";
+      desktopCount.textContent = shownDesktop.length;
+      desktopGrid.innerHTML = shownDesktop.map(buildCardHtml).join("");
 
       // Estado vacío
-      const nothingShown = filteredWeb.length === 0 && filteredDesktop.length === 0;
+      const nothingShown = featuredList.length === 0 && shownWeb.length === 0 && shownDesktop.length === 0;
       emptyState.style.display = nothingShown ? "block" : "none";
       if (nothingShown) {
         emptyState.textContent = q
@@ -758,6 +1240,187 @@
           : "Todavía no hay apps en esta sección.";
       }
     }
+
+    // ================= LÓGICA DEL MODAL DE DETALLES =================
+    function renderGallerySlide() {
+      const stage = document.getElementById("galleryStage");
+      const counter = document.getElementById("galleryCounter");
+      const thumbs = document.querySelectorAll(".gallery-thumb");
+      if (!stage || currentGallery.length === 0) return;
+
+      const src = currentGallery[currentSlide];
+      const img = stage.querySelector("img");
+      if (img) {
+        img.src = src;
+        img.onclick = () => window.open(src, "_blank", "noopener");
+      }
+      if (counter) {
+        counter.textContent = `${currentSlide + 1} / ${currentGallery.length}`;
+      }
+      thumbs.forEach((t, i) => t.classList.toggle("active", i === currentSlide));
+    }
+
+    function openDetailsModal(type, index) {
+      const app = type === "web" ? APPS[index] : DESKTOP_APPS[index];
+      if (!app) return;
+
+      const isWeb = type === "web";
+      const isFeatured = Boolean(app.featured);
+      modalBox.classList.toggle("featured", isFeatured);
+
+      // Etiquetas cabecera
+      const badges = [];
+      if (isFeatured) badges.push(`<span class="modal-badge-gold">★ DESTACADO</span>`);
+      if (app.isNew) badges.push(`<span class="meta-pill" style="background:#111827;color:#fff;">NUEVO</span>`);
+      if (isWeb) {
+        badges.push(`<span class="card-cat">${escapeHtml(app.category || "App Web")}</span>`);
+      } else {
+        badges.push(`<span class="meta-pill platform">🪟 ${escapeHtml(app.platform || "Windows")}</span>`);
+        if (app.version) badges.push(`<span class="meta-pill">${escapeHtml(app.version)}</span>`);
+        if (app.size) badges.push(`<span class="meta-pill">${escapeHtml(app.size)}</span>`);
+      }
+      modalBadges.innerHTML = badges.join("");
+      modalTitle.textContent = app.title;
+
+      // Galería: usa screenshots si existen; si no, usa la portada image
+      currentGallery = Array.isArray(app.screenshots) && app.screenshots.length > 0
+        ? app.screenshots
+        : (app.image ? [app.image] : []);
+      currentSlide = 0;
+
+      let galleryHtml = "";
+      if (currentGallery.length > 0) {
+        const hasMultiple = currentGallery.length > 1;
+        galleryHtml = `
+          <div class="gallery-stage" id="galleryStage">
+            <img src="${escapeHtml(currentGallery[0])}" alt="${escapeHtml(app.title)}" title="Clic para abrir en grande" />
+            ${hasMultiple ? `
+              <button class="gallery-nav gallery-prev" id="galleryPrev" type="button" aria-label="Anterior">‹</button>
+              <button class="gallery-nav gallery-next" id="galleryNext" type="button" aria-label="Siguiente">›</button>
+              <span class="gallery-counter" id="galleryCounter">1 / ${currentGallery.length}</span>
+            ` : ""}
+          </div>
+          ${hasMultiple ? `
+            <div class="gallery-thumbs">
+              ${currentGallery.map((src, i) => `
+                <button class="gallery-thumb ${i === 0 ? "active" : ""}" type="button" data-slide="${i}">
+                  <img src="${escapeHtml(src)}" alt="Captura ${i + 1}" />
+                </button>
+              `).join("")}
+            </div>
+          ` : ""}
+        `;
+      } else {
+        const bg = app.gradient || "linear-gradient(135deg, #6366f1, #ec4899)";
+        galleryHtml = `
+          <div class="gallery-stage">
+            <div class="gallery-placeholder" style="background:${bg};">${app.emoji || "🚀"}</div>
+          </div>
+        `;
+      }
+
+      const fullDesc = app.details || app.description || "";
+      const featuresHtml = Array.isArray(app.features) && app.features.length > 0
+        ? `
+          <div class="modal-section-label">Características</div>
+          <ul class="modal-features">
+            ${app.features.map(f => `<li>${escapeHtml(f)}</li>`).join("")}
+          </ul>
+        `
+        : "";
+
+      modalBody.innerHTML = `
+        ${galleryHtml}
+        <div class="modal-section-label">Sobre este proyecto</div>
+        <p class="modal-desc">${escapeHtml(fullDesc)}</p>
+        ${featuresHtml}
+      `;
+
+      // Pie del modal con botón principal + cerrar
+      let ctaHtml = "";
+      if (isWeb) {
+        const isExternal = /^https?:\/\//i.test(app.url);
+        const targetAttrs = isExternal ? `target="_blank" rel="noopener noreferrer"` : "";
+        ctaHtml = `
+          <a class="action-primary" href="${escapeHtml(app.url)}" ${targetAttrs}>
+            <span>Abrir app</span>
+            ${PLAY_ICON}
+          </a>
+        `;
+      } else {
+        ctaHtml = `
+          <a class="action-primary" href="${escapeHtml(app.downloadUrl)}" download>
+            ${DOWNLOAD_ICON}
+            <span>${escapeHtml(app.buttonText || "Descargar .exe")}</span>
+          </a>
+        `;
+      }
+
+      modalFoot.innerHTML = `
+        <button class="action-details" type="button" id="modalCloseFooter">Cerrar</button>
+        ${ctaHtml}
+      `;
+
+      // Conectar controles de galería
+      if (currentGallery.length > 0) {
+        renderGallerySlide();
+        const prevBtn = document.getElementById("galleryPrev");
+        const nextBtn = document.getElementById("galleryNext");
+        if (prevBtn) {
+          prevBtn.onclick = () => {
+            currentSlide = (currentSlide - 1 + currentGallery.length) % currentGallery.length;
+            renderGallerySlide();
+          };
+        }
+        if (nextBtn) {
+          nextBtn.onclick = () => {
+            currentSlide = (currentSlide + 1) % currentGallery.length;
+            renderGallerySlide();
+          };
+        }
+        modalBody.querySelectorAll(".gallery-thumb").forEach(btn => {
+          btn.onclick = () => {
+            currentSlide = Number(btn.dataset.slide);
+            renderGallerySlide();
+          };
+        });
+      }
+
+      document.getElementById("modalCloseFooter").onclick = closeDetailsModal;
+      detailsModal.classList.add("open");
+      detailsModal.setAttribute("aria-hidden", "false");
+      document.body.style.overflow = "hidden";
+    }
+
+    function closeDetailsModal() {
+      detailsModal.classList.remove("open");
+      detailsModal.setAttribute("aria-hidden", "true");
+      document.body.style.overflow = "";
+    }
+
+    contentEl.addEventListener("click", e => {
+      const trigger = e.target.closest("[data-detail-index]");
+      if (!trigger) return;
+      openDetailsModal(trigger.dataset.detailType, Number(trigger.dataset.detailIndex));
+    });
+
+    modalClose.addEventListener("click", closeDetailsModal);
+    detailsModal.addEventListener("click", e => {
+      if (e.target === detailsModal) closeDetailsModal();
+    });
+
+    document.addEventListener("keydown", e => {
+      if (!detailsModal.classList.contains("open")) return;
+      if (e.key === "Escape") closeDetailsModal();
+      if (e.key === "ArrowRight" && currentGallery.length > 1) {
+        currentSlide = (currentSlide + 1) % currentGallery.length;
+        renderGallerySlide();
+      }
+      if (e.key === "ArrowLeft" && currentGallery.length > 1) {
+        currentSlide = (currentSlide - 1 + currentGallery.length) % currentGallery.length;
+        renderGallerySlide();
+      }
+    });
 
     typeTabs.forEach(tab => {
       tab.addEventListener("click", () => {
