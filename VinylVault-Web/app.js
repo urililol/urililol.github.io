@@ -34,6 +34,7 @@ function applyAccentColor(id) {
 let state = {
   user: null,
   isAdmin: false,
+  demoMode: false,
   page: 'collection',
   // DB Tables
   vinyls: [],
@@ -577,6 +578,21 @@ function setupAuthUI() {
     fReq.classList.remove('hidden'); fLogin.classList.add('hidden');
     msg.classList.add('hidden');
   };
+  const tabDemo = document.getElementById('tab-demo');
+  if (tabDemo) tabDemo.onclick = async () => {
+    state.demoMode = true;
+    state.dispDraft = null;
+    state.dispDirty = false;
+    state.dispUndo = [];
+    state.selectedVinylId = 0;
+    state.selectedUnitId = null;
+    state.selectedDeviceId = null;
+    state.selectedArtist = null;
+    state.page = 'collection';
+    sb = createDemoSupabaseClient();
+    await onSignedIn({ id: 'demo-user', email: 'Modo Demo (sin guardar)', app_metadata: { role: 'demo' } });
+    showToast('Modo Demo activado · Edita libremente (los cambios se pierden al recargar)');
+  };
 
   fLogin.onsubmit = async (e) => {
     e.preventDefault();
@@ -613,8 +629,16 @@ function setupAuthUI() {
   };
 
   document.getElementById('btn-logout').onclick = async () => {
+    if (realtimeChannel) { try { sb.removeChannel(realtimeChannel); } catch {} realtimeChannel = null; }
     await sb.auth.signOut();
     state.user = null;
+    state.isAdmin = false;
+    if (state.demoMode) {
+      state.demoMode = false;
+      state.dispDraft = null;
+      state.dispDirty = false;
+      sb = makeClient(true);
+    }
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('auth-screen').classList.remove('hidden');
   };
