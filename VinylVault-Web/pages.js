@@ -2852,12 +2852,13 @@ function renderSettings(root) {
   root.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { state.settingsTab = b.dataset.stab; renderSettings(root); });
 
   if (state.settingsTab === 'general') {
-    document.getElementById('cfg-dark').onclick = () => { document.body.classList.remove('light'); localStorage.setItem('vv_theme', 'dark'); saveSettingToSupabase('cfg_theme_light', '0'); applyThemeUI(); addSessionLog('Tema cambiado a Modo Oscuro'); renderSettings(root); };
-    document.getElementById('cfg-light').onclick = () => { document.body.classList.add('light'); localStorage.setItem('vv_theme', 'light'); saveSettingToSupabase('cfg_theme_light', '1'); applyThemeUI(); addSessionLog('Tema cambiado a Modo Claro'); renderSettings(root); };
+    document.getElementById('cfg-dark').onclick = () => { document.body.classList.remove('light'); localStorage.setItem('vv_theme', 'dark'); saveSettingToSupabase('theme_mode', 'dark'); applyThemeUI(); addSessionLog('Tema cambiado a Modo Oscuro'); renderSettings(root); };
+    document.getElementById('cfg-light').onclick = () => { document.body.classList.add('light'); localStorage.setItem('vv_theme', 'light'); saveSettingToSupabase('theme_mode', 'light'); applyThemeUI(); addSessionLog('Tema cambiado a Modo Claro'); renderSettings(root); };
     root.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => {
       state.accentColor = b.dataset.acc;
       applyAccentColor(state.accentColor);
-      saveSettingToSupabase('cfg_accent_id', state.accentColor);
+      const accIdx = ACCENT_PRESETS.findIndex(x => x.id === state.accentColor);
+      if (accIdx >= 0) saveSettingToSupabase('theme_accent', String(accIdx));
       addSessionLog(`Color de acento actualizado (${b.title})`);
       renderSettings(root);
     });

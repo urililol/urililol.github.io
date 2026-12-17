@@ -623,12 +623,42 @@ function setupAuthUI() {
   };
   document.getElementById('btn-sb-theme').onclick = () => {
     document.body.classList.toggle('light');
-    localStorage.setItem('vv_theme', document.body.classList.contains('light') ? 'light' : 'dark');
+    const isL = document.body.classList.contains('light');
+    localStorage.setItem('vv_theme', isL ? 'light' : 'dark');
+    saveSettingToSupabase('theme_mode', isL ? 'light' : 'dark');
     applyThemeUI();
   };
   document.getElementById('btn-sb-suggest').onclick = openRandomSuggestionModal;
   document.getElementById('btn-sb-session').onclick = openSessionModal;
 }
+
+let realtimeChannel = null;
+let liveReloadTimer = null;
+
+function scheduleLiveReload() {
+  if (!state.user) return;
+  const mr = document.getElementById('modal-root');
+  if (mr && mr.innerHTML.trim() !== '') return; // No interrumpir mientras el usuario edita en un modal
+  clearTimeout(liveReloadTimer);
+  liveReloadTimer = setTimeout(() => {
+    if (state.user) loadAllData();
+  }, 650);
+}
+
+function startRealtimeSync() {
+  if (!sb || !state.user) return;
+  if (realtimeChannel) { try { sb.removeChannel(realtimeChannel); } catch {} realtimeChannel = null; }
+  realtimeChannel = sb
+    .channel('vv-live-' + state.user.id)
+    .on('postgres_changes', { event: '*', schema: 'public' }, () => {
+      scheduleLiveReload();
+    })
+    .subscribe();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.user) scheduleLiveReload();
+});
 
 async function onSignedIn(user) {
   state.user = user;
@@ -637,6 +667,7 @@ async function onSignedIn(user) {
   document.getElementById('app-shell').classList.remove('hidden');
   document.getElementById('sb-user-email').textContent = user.email;
   await loadAllData();
+  startRealtimeSync();
 }
 
 /* ==================== DATA LOADING (ALL 17 TABLES) ==================== */
@@ -698,14 +729,18 @@ async function loadAllData() {
     state.listMode = state.defaultListMode;
     localStorage.setItem('vv_def_list_mode', state.defaultListMode ? '1' : '0');
   }
-  if (state.settings.cfg_theme_light !== undefined) {
-    document.body.classList.toggle('light', state.settings.cfg_theme_light === '1');
-    localStorage.setItem('vv_theme', state.settings.cfg_theme_light === '1' ? 'light' : 'dark');
+  if (state.settings.theme_mode !== undefined) {
+    const isL = state.settings.theme_mode === 'light';
+    document.body.classList.toggle('light', isL);
+    localStorage.setItem('vv_theme', isL ? 'light' : 'dark');
     applyThemeUI();
   }
-  if (state.settings.cfg_accent_id) {
-    state.accentColor = state.settings.cfg_accent_id;
-    applyAccentColor(state.accentColor);
+  if (state.settings.theme_accent !== undefined) {
+    const idx = Number(state.settings.theme_accent);
+    if (!isNaN(idx) && ACCENT_PRESETS[idx]) {
+      state.accentColor = ACCENT_PRESETS[idx].id;
+      applyAccentColor(state.accentColor);
+    }
   }
 
   if (!state.dispDirty) {
@@ -750,18 +785,38 @@ async function loadAllData() {
 }
 
 function checkNowPlayingFromHistory() {
-  if (state.plays.length === 0) return;
+  if (state.plays.length === 0) {
+    state.np.active = false;
+    state.fsOpen = false;
+    renderFullscreenPlayer();
+    return;
+  }
   const last = state.plays[state.plays.length - 1];
   const v = state.vinyls.find(x => x.id === last.vinyl_id);
-  if (!v) return;
+  if (!v) {
+    state.np.active = false;
+    state.fsOpen = false;
+    renderFullscreenPlayer();
+    return;
+  }
   const t = new Date(last.played_at.replace(' ', 'T')).getTime();
   const durSec = (v.duration_minutes > 0 ? v.duration_minutes : 40) * 60;
   const elapsed = (Date.now() - t) / 1000;
   if (elapsed >= 0 && elapsed < durSec) {
+    const sameTrack = state.np.active && state.np.vinylId === v.id;
     state.np = {
-      active: true, paused: false, collapsed: state.np.collapsed,
-      vinylId: v.id, startMs: Date.now() - elapsed * 1000, elapsedBeforePause: 0, durSec
+      active: true,
+      paused: sameTrack ? state.np.paused : false,
+      collapsed: sameTrack ? state.np.collapsed : false,
+      vinylId: v.id,
+      startMs: Date.now() - elapsed * 1000,
+      elapsedBeforePause: sameTrack && state.np.paused ? state.np.elapsedBeforePause : 0,
+      durSec
     };
+  } else {
+    state.np.active = false;
+    state.fsOpen = false;
+    renderFullscreenPlayer();
   }
 }
 
