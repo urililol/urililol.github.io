@@ -53,6 +53,7 @@ let state = {
   storageItems: [],
   settings: {},
   accessRequests: [],
+  feedbackReports: [],
   adminUsers: [],
   adminUsersLoaded: false,
   adminUsersLoading: false,
@@ -636,6 +637,56 @@ function setupAuthUI() {
   };
   document.getElementById('btn-sb-suggest').onclick = openRandomSuggestionModal;
   document.getElementById('btn-sb-session').onclick = openSessionModal;
+  const bFb = document.getElementById('btn-sb-feedback');
+  if (bFb) bFb.onclick = openFeedbackModal;
+}
+
+function openFeedbackModal() {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `<div class="modal-backdrop" id="md-bg">
+    <div class="modal-box narrow">
+      <button class="modal-close" id="md-x">×</button>
+      <h3 style="color:var(--accent);margin-bottom:6px">Enviar Bug o Sugerencia</h3>
+      <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px">Tu mensaje llegará directamente al panel de administración de Vinyl Vault.</p>
+      <form id="f-fb">
+        <div class="field"><label>Tipo</label>
+          <select name="kind">
+            <option value="bug">🐞 Reportar un error / bug</option>
+            <option value="suggestion">💡 Sugerencia / mejora</option>
+          </select>
+        </div>
+        <div class="field"><label>Descripción *</label>
+          <textarea name="message" rows="4" required placeholder="Describe el problema o tu idea con el mayor detalle posible..."></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+          <button type="button" id="fb-cancel" class="btn btn-sm">Cancelar</button>
+          <button type="submit" class="btn btn-sm btn-primary">Enviar</button>
+        </div>
+      </form>
+    </div>
+  </div>`;
+  document.getElementById('md-x').onclick = closeModal;
+  document.getElementById('fb-cancel').onclick = closeModal;
+  document.getElementById('f-fb').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const kind = fd.get('kind') || 'bug';
+    const message = String(fd.get('message') || '').trim();
+    if (!message || !state.user) return;
+    const { error } = await sb.from('feedback_reports').insert({
+      user_id: state.user.id,
+      user_email: state.user.email || '',
+      kind,
+      message,
+      app_platform: 'web',
+      app_version: APP_VERSION_WEB,
+      status: 'open'
+    });
+    if (error) return showToast('Error enviando feedback: ' + error.message);
+    closeModal();
+    showToast('¡Gracias! Tu mensaje ha sido enviado al administrador.');
+    if (state.isAdmin) await loadAllData();
+  };
 }
 
 let realtimeChannel = null;
@@ -758,8 +809,12 @@ async function loadAllData() {
   }
 
   if (state.isAdmin) {
-    const arRes = await sb.from('access_requests').select('*').order('created_at', { ascending: false });
+    const [arRes, fbRes] = await Promise.all([
+      sb.from('access_requests').select('*').order('created_at', { ascending: false }),
+      sb.from('feedback_reports').select('*').order('created_at', { ascending: false })
+    ]);
     state.accessRequests = arRes.data || [];
+    state.feedbackReports = fbRes.data || [];
   }
 
   // Batch sign all cover & artist image paths

@@ -745,7 +745,7 @@ function renderArtists(root) {
       ${hdrHtml}
       <div class="toolbar">
         <input id="ar-q" type="search" list="dl-art-search" placeholder="🔍 Buscar artista..." value="${esc(state.artistSearch)}" />
-        ${buildDatalistHtml('dl-art-search', allArtists.map(a => a.name))}
+        ${buildDatalistHtml('dl-art-search', artists.map(a => a.name))}
         <select id="ar-sort">
           <option value="count" ${state.artistSortBy === 'count' ? 'selected' : ''}>Orden: N.º de vinilos</option>
           <option value="plays" ${state.artistSortBy === 'plays' ? 'selected' : ''}>Orden: Escuchas</option>
@@ -885,7 +885,7 @@ function renderArtists(root) {
           <span style="font-size:11px;color:var(--muted)">${list.length} filtrados</span>
         </div>
         <input id="ar-q" type="search" list="dl-art-search" placeholder="🔍 Buscar artista..." value="${esc(state.artistSearch)}" style="width:100%;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12px;margin-bottom:8px" />
-        ${buildDatalistHtml('dl-art-search', allArtists.map(a => a.name))}
+        ${buildDatalistHtml('dl-art-search', artists.map(a => a.name))}
         <div style="display:flex;gap:5px;margin-bottom:10px">
           <select id="ar-sort" style="flex:1;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:11.5px">
             <option value="count" ${state.artistSortBy === 'count' ? 'selected' : ''}>Orden: N.º de vinilos</option>
@@ -1282,6 +1282,7 @@ function renderDisplay(root) {
     const rows = unit.rows || 3;
     const totalSlots = cols * rows;
     const items = d.items.filter(it => {
+      if (it.unit_id !== unit.id) return false;
       const v = state.vinyls.find(x => x.id === it.vinyl_id);
       if (!v) return false;
       if (state.dispFilterMode === 1) return v.status === 0 || v.status === 1;
@@ -1439,7 +1440,7 @@ function renderDisplay(root) {
   const bAddCard = document.getElementById('dp-add-card');
   if (bAddCard) bAddCard.onclick = () => openNewStorageUnitModal(0);
   const bBack = document.getElementById('dp-back');
-  if (bBack) bBack.onclick = () => { state.selectedUnitId = null; state.selectedShelfId = null; renderDisplay(root); };
+  if (bBack) bBack.onclick = () => { state.selectedUnitId = null; state.selectedShelfId = null; state.dispHighlightId = 0; state.dispSearch = ''; renderDisplay(root); };
   const bCfgCur = document.getElementById('dp-cfg-cur');
   if (bCfgCur && unit) bCfgCur.onclick = () => openConfigStorageUnitModal(unit);
   const bExpPng = document.getElementById('dp-export-png');
@@ -1475,6 +1476,7 @@ function renderDisplay(root) {
   root.querySelectorAll('[data-open-unit]').forEach(b => b.onclick = () => {
     state.selectedUnitId = Number(b.dataset.openUnit);
     state.selectedShelfId = null;
+    state.dispHighlightId = 0;
     renderDisplay(root);
   });
   root.querySelectorAll('[data-cfg-unit]').forEach(b => b.onclick = () => {
@@ -2825,6 +2827,28 @@ function renderSettings(root) {
       </div>
 
       <div class="panel-card">
+        <div class="panel-card-hdr"><h3>Bugs y Sugerencias (${state.feedbackReports.length})</h3></div>
+        ${state.feedbackReports.length === 0 ? '<p style="color:var(--muted);font-size:13px">Sin bugs ni sugerencias recibidas.</p>' : `
+          <div class="v-table-wrap"><table class="v-table">
+            <thead><tr><th>Tipo</th><th>Usuario</th><th>Mensaje</th><th>Plataforma</th><th>Estado</th><th>Acción</th></tr></thead>
+            <tbody>${state.feedbackReports.map(f => `
+              <tr>
+                <td><span class="cfg-ct-badge ${f.kind === 'bug' ? 'num' : 'txt'}" style="${f.kind === 'bug' ? 'color:#ef4444;border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.12)' : ''}">${f.kind === 'bug' ? 'Bug' : 'Sugerencia'}</span></td>
+                <td><strong>${esc(f.user_email || '-')}</strong><div style="font-size:11px;color:var(--muted)">${esc((f.created_at || '').slice(0, 16).replace('T', ' '))}</div></td>
+                <td style="max-width:340px;white-space:pre-wrap;font-size:12.5px">${esc(f.message)}</td>
+                <td style="font-size:12px;color:var(--muted)">${esc(f.app_platform || 'web')} · v${esc(f.app_version || '')}</td>
+                <td>${f.status === 'resolved' ? '<span style="color:var(--green);font-weight:700">Resuelto</span>' : '<span style="color:var(--amber);font-weight:700">Abierto</span>'}</td>
+                <td style="white-space:nowrap">
+                  ${f.status !== 'resolved' ? `<button class="btn btn-xs btn-green" data-fb-res="${f.id}">Resolver</button>` : ''}
+                  <button class="btn btn-xs btn-danger" data-fb-del="${f.id}" title="Eliminar">×</button>
+                </td>
+              </tr>
+            `).join('')}</tbody>
+          </table></div>
+        `}
+      </div>
+
+      <div class="panel-card">
         <div class="panel-card-hdr"><h3>Solicitudes de Acceso (${state.accessRequests.length})</h3></div>
         ${state.accessRequests.length === 0 ? '<p style="color:var(--muted);font-size:13px">Sin solicitudes pendientes.</p>' : `
           <div class="v-table-wrap"><table class="v-table">
@@ -3130,6 +3154,18 @@ function renderSettings(root) {
       showToast(error ? ('Error: ' + error.message) : `Usuario ${em} eliminado por completo`);
       await loadAllData();
       await loadAdminUsers();
+    });
+    root.querySelectorAll('[data-fb-res]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      await sb.from('feedback_reports').update({ status: 'resolved' }).eq('id', Number(b.dataset.fbRes));
+      showToast('Reporte marcado como resuelto');
+      await loadAllData();
+    });
+    root.querySelectorAll('[data-fb-del]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      await sb.from('feedback_reports').delete().eq('id', Number(b.dataset.fbDel));
+      showToast('Reporte eliminado');
+      await loadAllData();
     });
     root.querySelectorAll('[data-del-req]').forEach(b => b.onclick = async () => {
       b.disabled = true;
