@@ -16,7 +16,10 @@
 </head>
 <body>
   <!-- AUTH SCREEN -->
-  <section id="auth-screen" class="auth-screen">
+  <section id="auth-screen" class="auth-screen" style="position:relative">
+    <button id="tab-demo" class="btn btn-sm" type="button" style="position:fixed;top:18px;right:20px;border-color:var(--accent);color:var(--accent);background:var(--panel);z-index:10">
+      ✨ Prueba el Modo Demo
+    </button>
     <div class="auth-card">
       <div class="auth-brand">
         <div class="auth-logo"></div>
@@ -29,7 +32,6 @@
       <div class="auth-tabs">
         <button id="tab-login" class="auth-tab active" type="button">Iniciar Sesión</button>
         <button id="tab-request" class="auth-tab" type="button">Solicitar Acceso</button>
-        <button id="tab-demo" class="auth-tab" type="button" style="color:var(--accent)">Modo Demo</button>
       </div>
 
       <form id="form-login">
@@ -151,8 +153,8 @@
   <div id="fs-root"></div>
   <div id="toast-root" class="toast hidden"></div>
 
-  <script src="demo.js?v=3.6.0d"></script>
-  <script src="app.js?v=3.6.0d"></script>
+  <script src="demo.js?v=3.6.0e"></script>
+  <script src="app.js?v=3.6.0g"></script>
   <script src="pages.js?v=3.6.0d"></script>
 </body>
 </html>

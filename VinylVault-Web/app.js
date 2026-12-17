@@ -174,11 +174,15 @@ function fmtMMSS(sec) {
 }
 
 function todayYMD() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 function nowISO() {
-  return new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
 function esc(s) {
@@ -938,6 +942,7 @@ async function registerPlay(vinylId, customDate = null, deviceId = null, notes =
 
   if (!customDate) {
     state.np = { active: true, paused: false, collapsed: false, vinylId, startMs: Date.now(), elapsedBeforePause: 0, durSec: (v.duration_minutes || 40) * 60 };
+    state.actIdx = 0;
   }
   showToast(`Escucha registrada: ${v.title}`);
   await loadAllData();
@@ -1001,6 +1006,7 @@ function renderActivityPanel() {
   const cards = [];
   if (state.np.active && npElapsed() < state.np.durSec) cards.push('np');
   else state.np.active = false;
+  if (state.demoMode) cards.push('demo');
   const wy = wrappedActiveYear();
   if (wy > 0) cards.push('wrapped');
 
@@ -1053,6 +1059,15 @@ function renderActivityPanel() {
         <button id="np-fs" class="btn btn-sm btn-full" style="color:var(--spotify);background:#1b1e28">Ampliar Reproductor</button>
       </div>`;
     }
+  } else if (cur === 'demo') {
+    html += `<div style="background:linear-gradient(155deg,rgba(6,182,212,.18),rgba(14,18,28,.95));border:1px solid var(--accent);border-radius:11px;padding:12px">
+      <div style="font-size:10.5px;font-weight:800;color:var(--accent);letter-spacing:.06em;margin-bottom:5px">MODO DEMO</div>
+      <p style="font-size:11.5px;color:var(--text-sec);line-height:1.4;margin-bottom:10px">Estás viendo una colección de ejemplo. Los cambios no se guardan al recargar.</p>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button id="demo-go-login" class="btn btn-xs btn-primary btn-full" style="justify-content:center">Iniciar Sesión</button>
+        <button id="demo-go-req" class="btn btn-xs btn-full" style="justify-content:center">Solicitar Acceso</button>
+      </div>
+    </div>`;
   } else if (cur === 'wrapped') {
     html += `<div class="wr-card">
       <h4>VINYL WRAPPED ${wy}</h4>
@@ -1078,6 +1093,21 @@ function renderActivityPanel() {
   if (fs) fs.onclick = () => { state.fsOpen = true; renderFullscreenPlayer(); };
   const wrBtn = document.getElementById('btn-open-wrapped');
   if (wrBtn) wrBtn.onclick = () => openWrappedModal(wy);
+  const exitDemoTo = (openReq) => {
+    state.demoMode = false;
+    state.user = null;
+    state.isAdmin = false;
+    state.dispDraft = null;
+    state.dispDirty = false;
+    sb = makeClient(true);
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('auth-screen').classList.remove('hidden');
+    document.getElementById(openReq ? 'tab-request' : 'tab-login')?.click();
+  };
+  const dLog = document.getElementById('demo-go-login');
+  if (dLog) dLog.onclick = () => exitDemoTo(false);
+  const dReq = document.getElementById('demo-go-req');
+  if (dReq) dReq.onclick = () => exitDemoTo(true);
 }
 
 function togglePauseNowPlaying() {

@@ -144,6 +144,42 @@ function buildDemoDatabase() {
       custom_details: 'Half-Speed Master Abbey Road',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/cf/3f/09/cf3f0994-980d-d8ed-088d-ae89af256b73/15UMGIM24224.rgb.jpg/600x600bb.jpg',
       notes: '', wishlist_priority: 2, is_available: 1, is_fictional: 0
+    },
+    {
+      id: 16, title: 'Wish You Were Here', artist: 'Pink Floyd', year: 1975, release_date: '1975-09-12',
+      format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 44, cond: 'NM', status: 0,
+      is_sealed: 0, purchase_price: 33.00, current_price: 46.00, desired_price: 0, purchase_date: daysAgoYmd(66),
+      seller: 'Discos Paradiso', label: 'Harvest / Pink Floyd Records', catalog_number: 'PFRLP9',
+      custom_details: '180g Remaster · Bernie Grundman Cut',
+      cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/aa/e0/ab/aae0ab6a-d906-a189-81bf-70b56aa43f7a/886445635843.jpg/600x600bb.jpg',
+      notes: 'Shine On You Crazy Diamond en vinilo es otra liga.', wishlist_priority: 2, is_available: 1, is_fictional: 0
+    },
+    {
+      id: 17, title: 'Animals', artist: 'Pink Floyd', year: 1977, release_date: '1977-01-23',
+      format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 42, cond: 'NM', status: 0,
+      is_sealed: 0, purchase_price: 31.00, current_price: 41.50, desired_price: 0, purchase_date: daysAgoYmd(42),
+      seller: 'Discos Revolver', label: 'Pink Floyd Records', catalog_number: 'PFRLP10',
+      custom_details: '2018 Remix 180g Gatefold',
+      cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/18/a8/b7/18a8b7ed-365d-ef37-d724-88ce764c3ee7/886445635911.jpg/600x600bb.jpg',
+      notes: 'El remix de 2018 le da una claridad brutal al bajo.', wishlist_priority: 2, is_available: 1, is_fictional: 0
+    },
+    {
+      id: 18, title: 'Discovery', artist: 'Daft Punk', year: 2001, release_date: '2001-03-12',
+      format: '2xLP', speed: '33 RPM', discs_count: 2, duration_minutes: 61, cond: 'NM', status: 0,
+      is_sealed: 0, purchase_price: 35.00, current_price: 48.00, desired_price: 0, purchase_date: daysAgoYmd(54),
+      seller: 'Fnac', label: 'Virgin / Parlophone', catalog_number: '724384960612',
+      custom_details: '2xLP Gatefold 180g Reissue',
+      cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/fd/4a/77/fd4a77db-0ebc-d043-41a2-f32fa1bb0fb4/dj.qrikkdwj.jpg/600x600bb.jpg',
+      notes: 'One More Time + Aerodynamic + Digital Love.', wishlist_priority: 2, is_available: 1, is_fictional: 0
+    },
+    {
+      id: 19, title: 'Sgt. Pepper\'s Lonely Hearts Club Band', artist: 'The Beatles', year: 1967, release_date: '1967-05-26',
+      format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 40, cond: 'VG+', status: 0,
+      is_sealed: 0, purchase_price: 33.50, current_price: 45.00, desired_price: 0, purchase_date: daysAgoYmd(29),
+      seller: 'Marilians', label: 'Parlophone / Apple', catalog_number: 'PCS 7027',
+      custom_details: '50th Anniversary Stereo Remix · 180g',
+      cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/6f/79/8d/6f798d84-7475-8525-fc91-f7b51b2b5a9b/00602567725428.rgb.jpg/600x600bb.jpg',
+      notes: '', wishlist_priority: 2, is_available: 1, is_fictional: 0
     }
   ];
 
@@ -190,7 +226,13 @@ function buildDemoDatabase() {
     { id: 14, vinyl_id: 4,  played_at: daysAgoIso(8,  20, 30), turntable_id: 1, notes: '' },
     { id: 15, vinyl_id: 11, played_at: daysAgoIso(5,  22, 10), turntable_id: 1, notes: '' },
     { id: 16, vinyl_id: 3,  played_at: daysAgoIso(3,  19, 40), turntable_id: 1, notes: '' },
-    { id: 17, vinyl_id: 1,  played_at: daysAgoIso(1,  21,  0), turntable_id: 1, notes: '' }
+    { id: 17, vinyl_id: 1,  played_at: daysAgoIso(1,  21,  0), turntable_id: 1, notes: '' },
+    { id: 18, vinyl_id: 16, played_at: daysAgoIso(30, 20, 10), turntable_id: 1, notes: '' },
+    { id: 19, vinyl_id: 16, played_at: daysAgoIso(12, 21, 30), turntable_id: 1, notes: '' },
+    { id: 20, vinyl_id: 17, played_at: daysAgoIso(19, 18, 45), turntable_id: 1, notes: '' },
+    { id: 21, vinyl_id: 18, played_at: daysAgoIso(16, 22,  0), turntable_id: 1, notes: '' },
+    { id: 22, vinyl_id: 18, played_at: daysAgoIso(4,  19, 15), turntable_id: 1, notes: '' },
+    { id: 23, vinyl_id: 19, played_at: daysAgoIso(9,  17, 50), turntable_id: 1, notes: '' }
   ];
 
   const play_devices = plays.map(p => ({ play_id: p.id, device_id: 2 }));
@@ -261,9 +303,28 @@ function buildDemoDatabase() {
     { id: 10, unit_id: 1, shelf_id: 0, position: 9,  vinyl_id: 9 },
     { id: 11, unit_id: 1, shelf_id: 0, position: 10, vinyl_id: 10 },
     { id: 12, unit_id: 1, shelf_id: 0, position: 11, vinyl_id: 11 },
-    { id: 13, unit_id: 2, shelf_id: 1, position: 0,  vinyl_id: 9 },
-    { id: 14, unit_id: 2, shelf_id: 1, position: 1,  vinyl_id: 10 },
-    { id: 15, unit_id: 2, shelf_id: 2, position: 0,  vinyl_id: 11 }
+    { id: 13, unit_id: 2, shelf_id: 1, position: 0,  vinyl_id: 16 },
+    { id: 14, unit_id: 2, shelf_id: 1, position: 1,  vinyl_id: 17 },
+    { id: 15, unit_id: 2, shelf_id: 1, position: 2,  vinyl_id: 18 },
+    { id: 16, unit_id: 2, shelf_id: 2, position: 0,  vinyl_id: 19 }
+  ];
+
+  const artist_images = [
+    { artist_name: 'Pink Floyd',      image_path: 'https://cdn-images.dzcdn.net/images/artist/0aaad29662a33e33350f999d6b26e517/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Fleetwood Mac',   image_path: 'https://cdn-images.dzcdn.net/images/artist/ef23278cf3a67a3ca8404ddaa38699d4/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Daft Punk',       image_path: 'https://cdn-images.dzcdn.net/images/artist/638e69b9caaf9f9f3f8826febea7b543/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'The Beatles',     image_path: 'https://cdn-images.dzcdn.net/images/artist/16925ed8f96eb621ecd56c2c8ba3da6e/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Michael Jackson', image_path: 'https://cdn-images.dzcdn.net/images/artist/97fae13b2b30e4aec2e8c9e0c7839d92/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Nirvana',         image_path: 'https://cdn-images.dzcdn.net/images/artist/3ec5542ff520ee74e2befdaba32ef2ef/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Arctic Monkeys',  image_path: 'https://cdn-images.dzcdn.net/images/artist/6c03e4c7c36800897fd468633286db24/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Radiohead',       image_path: 'https://cdn-images.dzcdn.net/images/artist/0d58cfbc90f2e776608bcdc0c45a4711/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Tame Impala',     image_path: 'https://cdn-images.dzcdn.net/images/artist/879015e713cc6ad6ffaeec154c027505/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Kendrick Lamar',  image_path: 'https://cdn-images.dzcdn.net/images/artist/be0a7c550567f4af0ed202d7235b74d6/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Miles Davis',     image_path: 'https://cdn-images.dzcdn.net/images/artist/8d13c0527064ba50cf0d0873f4f574dc/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Queen',           image_path: 'https://cdn-images.dzcdn.net/images/artist/71eeb9e2eeb375df35a3c0654a5a01ab/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Frank Ocean',     image_path: 'https://cdn-images.dzcdn.net/images/artist/882155c08dc31d6464d6d580083c968c/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'David Bowie',     image_path: 'https://cdn-images.dzcdn.net/images/artist/8301a6a09a24f4bb35950c59717defa0/500x500-000000-80-0-0.jpg' },
+    { artist_name: 'Amy Winehouse',   image_path: 'https://cdn-images.dzcdn.net/images/artist/0cacb43a576b031eb169cca27171c1f5/500x500-000000-80-0-0.jpg' }
   ];
 
   const app_settings = [
@@ -277,7 +338,7 @@ function buildDemoDatabase() {
   return {
     vinyls, plays, play_devices, turntables, stylus_history, price_history,
     tag_categories, tag_values, vinyl_tag_links, custom_tags, vinyl_custom_tags,
-    artist_images: [], storage_units, storage_shelves, storage_items, app_settings,
+    artist_images, storage_units, storage_shelves, storage_items, app_settings,
     access_requests: [], feedback_reports: []
   };
 }
