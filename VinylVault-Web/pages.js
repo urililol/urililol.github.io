@@ -2852,11 +2852,12 @@ function renderSettings(root) {
   root.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { state.settingsTab = b.dataset.stab; renderSettings(root); });
 
   if (state.settingsTab === 'general') {
-    document.getElementById('cfg-dark').onclick = () => { document.body.classList.remove('light'); localStorage.setItem('vv_theme', 'dark'); applyThemeUI(); addSessionLog('Tema cambiado a Modo Oscuro'); renderSettings(root); };
-    document.getElementById('cfg-light').onclick = () => { document.body.classList.add('light'); localStorage.setItem('vv_theme', 'light'); applyThemeUI(); addSessionLog('Tema cambiado a Modo Claro'); renderSettings(root); };
+    document.getElementById('cfg-dark').onclick = () => { document.body.classList.remove('light'); localStorage.setItem('vv_theme', 'dark'); saveSettingToSupabase('cfg_theme_light', '0'); applyThemeUI(); addSessionLog('Tema cambiado a Modo Oscuro'); renderSettings(root); };
+    document.getElementById('cfg-light').onclick = () => { document.body.classList.add('light'); localStorage.setItem('vv_theme', 'light'); saveSettingToSupabase('cfg_theme_light', '1'); applyThemeUI(); addSessionLog('Tema cambiado a Modo Claro'); renderSettings(root); };
     root.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => {
       state.accentColor = b.dataset.acc;
       applyAccentColor(state.accentColor);
+      saveSettingToSupabase('cfg_accent_id', state.accentColor);
       addSessionLog(`Color de acento actualizado (${b.title})`);
       renderSettings(root);
     });
@@ -3019,13 +3020,13 @@ function renderSettings(root) {
       await loadAllData();
     };
 
-    // Preferences
-    document.getElementById('cfg-sm-1').onclick = () => { state.smoothCharts = true; localStorage.setItem('vv_smooth_charts', '1'); addSessionLog('Gráficas: Curvas Suaves'); renderSettings(root); };
-    document.getElementById('cfg-sm-0').onclick = () => { state.smoothCharts = false; localStorage.setItem('vv_smooth_charts', '0'); addSessionLog('Gráficas: Líneas Rectas'); renderSettings(root); };
-    document.getElementById('cfg-pt-0').onclick = () => { state.defaultPlayTimeMode = false; state.playTimeMode = false; localStorage.setItem('vv_def_play_time', '0'); renderSettings(root); };
-    document.getElementById('cfg-pt-1').onclick = () => { state.defaultPlayTimeMode = true; state.playTimeMode = true; localStorage.setItem('vv_def_play_time', '1'); renderSettings(root); };
-    document.getElementById('cfg-lm-0').onclick = () => { state.defaultListMode = false; state.listMode = false; localStorage.setItem('vv_def_list_mode', '0'); renderSettings(root); };
-    document.getElementById('cfg-lm-1').onclick = () => { state.defaultListMode = true; state.listMode = true; localStorage.setItem('vv_def_list_mode', '1'); renderSettings(root); };
+    // Preferences (synced with app_settings in Supabase)
+    document.getElementById('cfg-sm-1').onclick = () => { state.smoothCharts = true; localStorage.setItem('vv_smooth_charts', '1'); saveSettingToSupabase('cfg_smooth_charts', '1'); addSessionLog('Gráficas: Curvas Suaves'); renderSettings(root); };
+    document.getElementById('cfg-sm-0').onclick = () => { state.smoothCharts = false; localStorage.setItem('vv_smooth_charts', '0'); saveSettingToSupabase('cfg_smooth_charts', '0'); addSessionLog('Gráficas: Líneas Rectas'); renderSettings(root); };
+    document.getElementById('cfg-pt-0').onclick = () => { state.defaultPlayTimeMode = false; state.playTimeMode = false; localStorage.setItem('vv_def_play_time', '0'); saveSettingToSupabase('cfg_default_play_time_mode', '0'); renderSettings(root); };
+    document.getElementById('cfg-pt-1').onclick = () => { state.defaultPlayTimeMode = true; state.playTimeMode = true; localStorage.setItem('vv_def_play_time', '1'); saveSettingToSupabase('cfg_default_play_time_mode', '1'); renderSettings(root); };
+    document.getElementById('cfg-lm-0').onclick = () => { state.defaultListMode = false; state.listMode = false; localStorage.setItem('vv_def_list_mode', '0'); saveSettingToSupabase('cfg_default_list_mode', '0'); renderSettings(root); };
+    document.getElementById('cfg-lm-1').onclick = () => { state.defaultListMode = true; state.listMode = true; localStorage.setItem('vv_def_list_mode', '1'); saveSettingToSupabase('cfg_default_list_mode', '1'); renderSettings(root); };
     document.getElementById('form-chpass').onsubmit = async (e) => {
       e.preventDefault();
       const { error } = await sb.auth.updateUser({ password: document.getElementById('new-pass').value });

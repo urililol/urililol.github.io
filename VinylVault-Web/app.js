@@ -125,6 +125,12 @@ let state = {
 
 applyAccentColor(state.accentColor);
 
+function saveSettingToSupabase(key, val) {
+  if (!state.user || !sb) return;
+  state.settings[key] = String(val);
+  sb.from('app_settings').upsert({ user_id: state.user.id, key, val: String(val) }, { onConflict: 'user_id,key' }).then(() => {});
+}
+
 function addSessionLog(msg) {
   const ts = new Date().toTimeString().slice(0, 8);
   state.sessionLogs.unshift(`[${ts}] ${msg}`);
@@ -676,6 +682,31 @@ async function loadAllData() {
   state.storageItems = siRes.data || [];
   state.settings = {};
   (stRes.data || []).forEach(r => { state.settings[r.key] = r.val; });
+
+  // Apply cloud-synced settings from app_settings (shared with Desktop)
+  if (state.settings.cfg_smooth_charts !== undefined) {
+    state.smoothCharts = state.settings.cfg_smooth_charts === '1';
+    localStorage.setItem('vv_smooth_charts', state.smoothCharts ? '1' : '0');
+  }
+  if (state.settings.cfg_default_play_time_mode !== undefined) {
+    state.defaultPlayTimeMode = state.settings.cfg_default_play_time_mode === '1';
+    state.playTimeMode = state.defaultPlayTimeMode;
+    localStorage.setItem('vv_def_play_time', state.defaultPlayTimeMode ? '1' : '0');
+  }
+  if (state.settings.cfg_default_list_mode !== undefined) {
+    state.defaultListMode = state.settings.cfg_default_list_mode === '1';
+    state.listMode = state.defaultListMode;
+    localStorage.setItem('vv_def_list_mode', state.defaultListMode ? '1' : '0');
+  }
+  if (state.settings.cfg_theme_light !== undefined) {
+    document.body.classList.toggle('light', state.settings.cfg_theme_light === '1');
+    localStorage.setItem('vv_theme', state.settings.cfg_theme_light === '1' ? 'light' : 'dark');
+    applyThemeUI();
+  }
+  if (state.settings.cfg_accent_id) {
+    state.accentColor = state.settings.cfg_accent_id;
+    applyAccentColor(state.accentColor);
+  }
 
   if (!state.dispDirty) {
     state.dispDraft = {
