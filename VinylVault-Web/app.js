@@ -58,6 +58,7 @@ let state = {
   adminUsersLoaded: false,
   adminUsersLoading: false,
   signedUrls: {},
+  signedUrlExp: {},
   // Preferences (persisted locally + synced from app_settings)
   accentColor: localStorage.getItem('vv_accent') || 'cyan',
   basicMode: localStorage.getItem('vv_basic_mode') === '1',
@@ -817,15 +818,23 @@ async function loadAllData() {
     state.feedbackReports = fbRes.data || [];
   }
 
-  // Batch sign all cover & artist image paths
+  // Batch sign only missing or nearly-expired cover & artist image paths (prevents image flicker & saves bandwidth)
+  const nowMs = Date.now();
   const paths = new Set();
-  state.vinyls.forEach(v => { if (v.cover_image && !v.cover_image.startsWith('http')) paths.add(v.cover_image); });
-  Object.values(state.artistImages).forEach(p => { if (p && !p.startsWith('http')) paths.add(p); });
+  const needSign = (p) => p && !p.startsWith('http') && (!state.signedUrls[p] || (state.signedUrlExp[p] || 0) < nowMs + 300000);
+  state.vinyls.forEach(v => { if (needSign(v.cover_image)) paths.add(v.cover_image); });
+  Object.values(state.artistImages).forEach(p => { if (needSign(p)) paths.add(p); });
   if (paths.size > 0) {
     const arr = Array.from(paths);
     const { data: signed } = await sb.storage.from('covers').createSignedUrls(arr, 3600);
     if (signed) {
-      signed.forEach(s => { if (s.path && s.signedUrl) state.signedUrls[s.path] = s.signedUrl; });
+      const expAt = nowMs + 3600 * 1000;
+      signed.forEach(s => {
+        if (s.path && s.signedUrl) {
+          state.signedUrls[s.path] = s.signedUrl;
+          state.signedUrlExp[s.path] = expAt;
+        }
+      });
     }
   }
 
