@@ -745,7 +745,7 @@ function renderArtists(root) {
       ${hdrHtml}
       <div class="toolbar">
         <input id="ar-q" type="search" list="dl-art-search" placeholder="🔍 Buscar artista..." value="${esc(state.artistSearch)}" />
-        ${buildDatalistHtml('dl-art-search', artists.map(a => a.name))}
+        ${buildDatalistHtml('dl-art-search', Object.values(map).map(a => a.name))}
         <select id="ar-sort">
           <option value="count" ${state.artistSortBy === 'count' ? 'selected' : ''}>Orden: N.º de vinilos</option>
           <option value="plays" ${state.artistSortBy === 'plays' ? 'selected' : ''}>Orden: Escuchas</option>
@@ -885,7 +885,7 @@ function renderArtists(root) {
           <span style="font-size:11px;color:var(--muted)">${list.length} filtrados</span>
         </div>
         <input id="ar-q" type="search" list="dl-art-search" placeholder="🔍 Buscar artista..." value="${esc(state.artistSearch)}" style="width:100%;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12px;margin-bottom:8px" />
-        ${buildDatalistHtml('dl-art-search', artists.map(a => a.name))}
+        ${buildDatalistHtml('dl-art-search', Object.values(map).map(a => a.name))}
         <div style="display:flex;gap:5px;margin-bottom:10px">
           <select id="ar-sort" style="flex:1;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:11.5px">
             <option value="count" ${state.artistSortBy === 'count' ? 'selected' : ''}>Orden: N.º de vinilos</option>
