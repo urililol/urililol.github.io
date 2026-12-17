@@ -1,4 +1,15 @@
 /* Vinyl Vault Web - Core State, Auth, Sidebar, Collection, Wishlist, Detail & Fullscreen Player */
+
+/* Anti-clickjacking: solo se permite incrustar la app desde el mismo origen (p.ej. tu propia GitHub Page) */
+(function frameGuard() {
+  if (window.top === window.self) return;
+  try {
+    if (window.top.location.origin === window.location.origin) return;
+  } catch (_) { /* origen distinto: bloquear */ }
+  document.documentElement.innerHTML = '';
+  try { window.top.location = window.location.href; } catch (_) {}
+})();
+
 const SUPA_URL = 'https://obfmdeqbnwlwksczduod.supabase.co';
 const SUPA_KEY = 'sb_publishable_TAHMYJLlVJq1HYRh2VSNKA_cFNVCvPe';
 
@@ -191,8 +202,14 @@ function esc(s) {
 
 function coverUrl(path) {
   if (!path) return '';
-  if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  return state.signedUrls[path] || '';
+  let u = '';
+  if (path.startsWith('https://') || path.startsWith('http://') || path.startsWith('blob:')) {
+    u = path;
+  } else {
+    u = state.signedUrls[path] || '';
+  }
+  if (!u || !(u.startsWith('https://') || u.startsWith('http://') || u.startsWith('blob:'))) return '';
+  return esc(u);
 }
 
 function isSmallFormat(fmt) {
@@ -200,7 +217,7 @@ function isSmallFormat(fmt) {
   return f.includes('7"') || f.includes('7 ') || f.includes('10"') || f.includes('single');
 }
 
-const APP_VERSION_WEB = '3.6.0';
+const APP_VERSION_WEB = '3.6.1';
 
 function buildDatalistHtml(id, values) {
   const uniq = Array.from(new Set(values.map(v => String(v || '').trim()).filter(Boolean)))

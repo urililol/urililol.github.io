@@ -6,13 +6,15 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0d0f14" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https://obfmdeqbnwlwksczduod.supabase.co wss://obfmdeqbnwlwksczduod.supabase.co https://itunes.apple.com; font-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>Vinyl Vault Web</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="favicon.svg" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css?v=3.6.0h" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js" integrity="sha384-2zrRDgDHSYB/GN3nFW3fsZXoxEhKIr3N2h63Tc6DEOB9JJdFIu8xMJT2Cph/gBil" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
 </head>
 <body>
   <!-- AUTH SCREEN -->
@@ -69,6 +71,7 @@
           <div style="font-size:12px;color:var(--muted);margin-bottom:8px">¿Prefieres usar Vinyl Vault sin cuenta ni nube?</div>
           <a href="https://raw.githubusercontent.com/urililol/urililol.github.io/main/Descargas/VinylVault_Setup.exe"
              download="VinylVault_Setup.exe"
+             rel="noopener noreferrer"
              class="btn btn-full"
              style="justify-content:center;text-decoration:none">
             ⬇ Descargar versión sin conexión (Windows)
@@ -93,7 +96,7 @@
         <div style="min-width:0;flex:1">
           <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px">
             <span style="font-weight:800;font-size:15px;letter-spacing:-.02em">VINYL VAULT</span>
-            <span style="font-size:10px;font-weight:700;color:var(--accent)">v3.6.0</span>
+            <span style="font-size:10px;font-weight:700;color:var(--accent)">v3.6.1</span>
           </div>
           <div id="sb-user-email" style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
         </div>
@@ -154,7 +157,7 @@
   <div id="toast-root" class="toast hidden"></div>
 
   <script src="demo.js?v=3.6.0e"></script>
-  <script src="app.js?v=3.6.0h"></script>
-  <script src="pages.js?v=3.6.0d"></script>
+  <script src="app.js?v=3.6.1"></script>
+  <script src="pages.js?v=3.6.1"></script>
 </body>
 </html>

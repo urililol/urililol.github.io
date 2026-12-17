@@ -1,6 +1,12 @@
 /* Vinyl Vault Web - Devices, Artists, Modular Display, Tracking, Stats, Settings & Wrapped */
 
 const APP_CHANGELOG_WEB = [
+  { v: 'v3.6.1', t: 'Auditoría de seguridad completa (Web, Escritorio y Base de datos)', items: [
+    'Content-Security-Policy, integridad SRI en scripts externos y bloqueo de incrustación en webs ajenas.',
+    'Base de datos endurecida: portadas limitadas a imágenes de 5 MB, anti-spam en solicitudes y reportes, y sin privilegios anónimos en tablas.',
+    'Funciones de administración con CORS restringido, validación estricta de IDs y borrado completo de datos del usuario.',
+    'Escritorio: tokens cifrados con DPAPI y actualizador con verificación SHA-256.'
+  ] },
   { v: 'v3.6.0', t: 'Sincronización en tiempo real, panel Admin y autocompletado global', items: [
     'Autocompletado inteligente en buscadores de Colección, Wishlist, Artistas, Expositor (salto directo a ubicación) y campo Artista al añadir/editar vinilos.',
     'Sincronización bidireccional en vivo con Supabase Realtime, borrados propagados y ajustes compartidos entre Web y Escritorio.',
