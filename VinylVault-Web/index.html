@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0d0f14" />
+  <title>Vinyl Vault Web</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- AUTH SCREEN -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="auth-logo"></div>
+        <div>
+          <h1>Vinyl Vault</h1>
+          <p>Audiophile Collection Studio · Web</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs">
+        <button id="tab-login" class="auth-tab active" type="button">Iniciar Sesión</button>
+        <button id="tab-request" class="auth-tab" type="button">Solicitar Acceso</button>
+      </div>
+
+      <form id="form-login">
+        <div class="field">
+          <label for="login-email">Correo electrónico</label>
+          <input id="login-email" type="email" required placeholder="tu@email.com" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="login-pass">Contraseña</label>
+          <input id="login-pass" type="password" required placeholder="••••••••" autocomplete="current-password" />
+        </div>
+        <label class="check-row">
+          <input id="login-remember" type="checkbox" checked />
+          <span>Recordar este dispositivo</span>
+        </label>
+        <button class="btn btn-primary btn-full" type="submit">Entrar a Vinyl Vault</button>
+      </form>
+
+      <form id="form-request" class="hidden">
+        <div class="field">
+          <label for="req-name">Nombre</label>
+          <input id="req-name" type="text" required placeholder="Tu nombre" />
+        </div>
+        <div class="field">
+          <label for="req-email">Correo electrónico</label>
+          <input id="req-email" type="email" required placeholder="tu@email.com" />
+        </div>
+        <div class="field">
+          <label for="req-msg">Mensaje (opcional)</label>
+          <textarea id="req-msg" rows="3" placeholder="Cuéntame por qué quieres acceso..."></textarea>
+        </div>
+        <button class="btn btn-green btn-full" type="submit">Enviar Solicitud de Acceso</button>
+
+        <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;text-align:center">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">¿Prefieres usar Vinyl Vault sin cuenta ni nube?</div>
+          <a href="https://raw.githubusercontent.com/urililol/urililol.github.io/main/Descargas/VinylVault_Setup.exe"
+             download="VinylVault_Setup.exe"
+             class="btn btn-full"
+             style="justify-content:center;text-decoration:none">
+            ⬇ Descargar versión sin conexión (Windows)
+          </a>
+          <div style="font-size:11px;color:var(--muted);margin-top:6px">Guarda tu colección en local o en tu propio Google Drive.</div>
+        </div>
+      </form>
+
+      <div id="auth-msg" class="msg-box hidden"></div>
+
+      <div class="auth-footer">
+        Acceso privado por invitación · Sincronizado con Vinyl Vault Desktop
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN APP -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="sb-header">
+        <div class="auth-logo" style="width:32px;height:32px"></div>
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px">
+            <span style="font-weight:800;font-size:15px;letter-spacing:-.02em">VINYL VAULT</span>
+            <span style="font-size:10px;font-weight:700;color:var(--accent)">v3.5.3</span>
+          </div>
+          <div id="sb-user-email" style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+        </div>
+      </div>
+
+      <div class="sb-top-actions">
+        <button id="btn-sb-new-vinyl" class="btn btn-primary btn-full edit-only">+ Nuevo Vinilo</button>
+        <button id="btn-basic-mode" class="btn btn-sm btn-full btn-basic-toggle" type="button" title="Oculta botones de edición y textos sobre portadas para ver la colección limpia">
+          <span class="bm-dot"></span>
+          <span id="lbl-basic-mode">Modo Básico: Desactivado</span>
+        </button>
+      </div>
+
+      <div class="sb-scroll">
+        <div class="sb-section">Menú Principal</div>
+        <nav id="sb-nav"></nav>
+
+        <div id="sb-activity-wrap" class="hidden">
+          <div class="sb-divider"></div>
+          <div id="sb-activity"></div>
+        </div>
+
+        <div class="sb-divider"></div>
+        <div class="sb-section">Tocadiscos y Sesiones</div>
+        <div style="display:flex;flex-direction:column;gap:6px;padding:0 4px">
+          <button id="btn-sb-suggest" class="btn btn-sm btn-full" style="color:var(--accent)">🎲 Sugerencia Aleatoria</button>
+          <button id="btn-sb-session" class="btn btn-sm btn-full">🎧 Sesión de Escucha</button>
+        </div>
+      </div>
+
+      <div class="sb-footer">
+        <div id="sb-stats-line" style="color:var(--muted)">0 en colección</div>
+        <div id="sb-stats-val" class="sb-footer-val">Valor activo: 0,00 €</div>
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <button id="btn-sb-theme" class="btn btn-sm btn-ghost" style="flex:1">Tema: Oscuro</button>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button id="btn-refresh" class="btn btn-sm btn-ghost" style="flex:1">Actualizar</button>
+          <button id="btn-logout" class="btn btn-sm btn-danger" style="flex:1">Salir</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <button id="btn-menu" class="btn btn-sm">☰ Menú</button>
+        <strong id="topbar-title">Vinyl Vault</strong>
+        <button id="btn-top-add" class="btn btn-sm btn-primary edit-only">+ Vinilo</button>
+      </header>
+      <main id="page-content" class="content"></main>
+    </div>
+  </div>
+
+  <!-- MODALS, FULLSCREEN PLAYER & TOAST -->
+  <div id="modal-root"></div>
+  <div id="fs-root"></div>
+  <div id="toast-root" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+  <script src="pages.js"></script>
+</body>
+</html>
