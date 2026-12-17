@@ -193,7 +193,13 @@ function isSmallFormat(fmt) {
   return f.includes('7"') || f.includes('7 ') || f.includes('10"') || f.includes('single');
 }
 
-const APP_VERSION_WEB = '3.5.3';
+const APP_VERSION_WEB = '3.6.0';
+
+function buildDatalistHtml(id, values) {
+  const uniq = Array.from(new Set(values.map(v => String(v || '').trim()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+  return `<datalist id="${id}">${uniq.map(v => `<option value="${esc(v)}"></option>`).join('')}</datalist>`;
+}
 
 function wrappedActiveYear() {
   const now = new Date();
@@ -1501,7 +1507,8 @@ function renderCollection(root, isWishlist) {
     </div>
     ${statusPills}
     <div class="toolbar">
-      <input id="inp-search" type="search" placeholder="Buscar por título, artista o prensaje..." value="${esc(isWishlist ? state.wishSearch : state.search)}" />
+      <input id="inp-search" type="search" list="dl-cat-search" placeholder="Buscar por título, artista o prensaje..." value="${esc(isWishlist ? state.wishSearch : state.search)}" />
+      ${buildDatalistHtml('dl-cat-search', state.vinyls.filter(v => isWishlist ? v.status === 4 : v.status !== 4).flatMap(v => [v.title, v.artist]))}
       <select id="sel-sort">
         ${isWishlist ? `
           <option value="priority" ${sbKey === 'priority' ? 'selected' : ''}>Orden: Prioridad</option>
@@ -2153,7 +2160,8 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
               <div class="field"><label>Título *</label><input name="title" required value="${esc(d.title)}" /></div>
               <div class="field">
                 <div style="display:flex;justify-content:space-between"><label>Artista</label><span style="font-size:11px;color:var(--muted)">Separar con '/' o ',' para multiartista</span></div>
-                <input name="artist" value="${esc(d.artist)}" />
+                <input name="artist" list="dl-all-artists" value="${esc(d.artist)}" autocomplete="off" />
+                ${buildDatalistHtml('dl-all-artists', state.vinyls.flatMap(v => (v.artist || '').split(/[\/,]/).map(s => s.trim())))}
               </div>
               ${isFict ? `
                 <div style="padding:14px;border-radius:10px;border:1px solid #a855f7;background:rgba(168,85,247,.08);margin-bottom:12px;font-size:12px;line-height:1.5;color:var(--text-sec)">

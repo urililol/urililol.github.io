@@ -1,6 +1,12 @@
 /* Vinyl Vault Web - Devices, Artists, Modular Display, Tracking, Stats, Settings & Wrapped */
 
 const APP_CHANGELOG_WEB = [
+  { v: 'v3.6.0', t: 'Sincronización en tiempo real, panel Admin y autocompletado global', items: [
+    'Autocompletado inteligente en buscadores de Colección, Wishlist, Artistas, Expositor (salto directo a ubicación) y campo Artista al añadir/editar vinilos.',
+    'Sincronización bidireccional en vivo con Supabase Realtime, borrados propagados y ajustes compartidos entre Web y Escritorio.',
+    'Reproduciendo Ahora sincronizado en tiempo real al iniciar o eliminar escuchas.',
+    'Panel Admin con uso de almacenamiento por usuario, vaciado de datos, revocación de acceso y límite de 1 solicitud por correo.'
+  ]},
   { v: 'v3.5.3', t: 'Sincronización instantánea en vivo (Escritorio) y descarga sin conexión', items: [
     'La app de escritorio sincroniza automáticamente al instante con Supabase (sin botones manuales) con respaldo local y modo sin conexión.',
     'Añadida opción en la pantalla de Solicitar Acceso web para descargar directamente la versión de escritorio sin conexión.'
@@ -738,7 +744,8 @@ function renderArtists(root) {
     root.innerHTML = `
       ${hdrHtml}
       <div class="toolbar">
-        <input id="ar-q" type="search" placeholder="🔍 Buscar artista..." value="${esc(state.artistSearch)}" />
+        <input id="ar-q" type="search" list="dl-art-search" placeholder="🔍 Buscar artista..." value="${esc(state.artistSearch)}" />
+        ${buildDatalistHtml('dl-art-search', allArtists.map(a => a.name))}
         <select id="ar-sort">
           <option value="count" ${state.artistSortBy === 'count' ? 'selected' : ''}>Orden: N.º de vinilos</option>
           <option value="plays" ${state.artistSortBy === 'plays' ? 'selected' : ''}>Orden: Escuchas</option>
@@ -877,7 +884,8 @@ function renderArtists(root) {
           <strong style="font-size:14px">Listado</strong>
           <span style="font-size:11px;color:var(--muted)">${list.length} filtrados</span>
         </div>
-        <input id="ar-q" type="search" placeholder="🔍 Buscar artista..." value="${esc(state.artistSearch)}" style="width:100%;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12px;margin-bottom:8px" />
+        <input id="ar-q" type="search" list="dl-art-search" placeholder="🔍 Buscar artista..." value="${esc(state.artistSearch)}" style="width:100%;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12px;margin-bottom:8px" />
+        ${buildDatalistHtml('dl-art-search', allArtists.map(a => a.name))}
         <div style="display:flex;gap:5px;margin-bottom:10px">
           <select id="ar-sort" style="flex:1;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:11.5px">
             <option value="count" ${state.artistSortBy === 'count' ? 'selected' : ''}>Orden: N.º de vinilos</option>
@@ -1183,10 +1191,12 @@ function renderDisplay(root) {
   if (state.selectedUnitId && !unit) state.selectedUnitId = null;
   const movingVinyl = state.dispMovingVinylId ? state.vinyls.find(v => v.id === state.dispMovingVinylId) : null;
 
+  const dispPlacedVinyls = d.items.map(it => state.vinyls.find(x => x.id === it.vinyl_id)).filter(Boolean);
   const filterBarHtml = `
     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:16px">
-      <input id="dp-search" type="search" placeholder="🔍 Buscar vinilo en expositores y armarios..." value="${esc(state.dispSearch)}"
+      <input id="dp-search" type="search" list="dl-disp-search" placeholder="🔍 Buscar vinilo en expositores y armarios..." value="${esc(state.dispSearch)}"
         style="flex:0 1 290px;min-width:210px;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:7px 11px;color:var(--text);font-size:12.5px" />
+      ${buildDatalistHtml('dl-disp-search', dispPlacedVinyls.flatMap(v => [v.title, v.artist]))}
       <button class="pill ${state.dispFilterMode === 0 ? 'active' : ''}" data-dp-flt="0">Todos</button>
       <button class="pill ${state.dispFilterMode === 1 ? 'active' : ''}" data-dp-flt="1">Solo en colección</button>
       <button class="pill ${state.dispFilterMode === 2 ? 'active' : ''}" data-dp-flt="2">Colección y pendientes</button>
