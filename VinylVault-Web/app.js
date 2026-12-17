@@ -2683,7 +2683,7 @@ function renderFullscreenPlayer() {
       <button id="fs-close" class="btn btn-sm">Cerrar</button>
     </div>
     <div class="fs-center">
-      <div class="fs-vinyl ${state.np.paused ? 'paused' : ''}">${cu ? `<img id="fs-cov-img" src="${cu}" crossorigin="anonymous" />` : ''}</div>
+      <div id="fs-vinyl-disc" class="fs-vinyl ${state.np.paused ? 'paused' : ''}">${cu ? `<img id="fs-cov-img" src="${cu}" crossorigin="anonymous" />` : ''}</div>
     </div>
     <div class="fs-bar">
       <div style="display:flex;align-items:center;gap:12px;min-width:0">
@@ -2691,7 +2691,7 @@ function renderFullscreenPlayer() {
         <div style="min-width:0">
           <div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(v.title)}</div>
           <div style="font-size:13px;color:#b6bfd3">${esc(v.artist || '')}</div>
-          <div style="font-size:11px;color:#7c879f">${esc(v.format || '12" LP')} · ${v.duration_minutes || 40} min</div>
+          <div style="font-size:11px;color:#7c879f">${esc(v.format || '12" LP')} · ${esc(v.speed || '33 RPM')} · ${v.duration_minutes || 40} min</div>
         </div>
       </div>
       <div>
@@ -2724,6 +2724,31 @@ function renderFullscreenPlayer() {
   document.getElementById('fs-pp').onclick = togglePauseNowPlaying;
   document.getElementById('fs-detail').onclick = () => openVinylDetailModal(v.id);
 }
+
+function vinylRpmFromSpeed(speed) {
+  const s = String(speed || '');
+  if (s.includes('78')) return 78;
+  if (s.includes('45')) return 45;
+  if (s.includes('33')) return 33.333333333333336;
+  const n = parseFloat(s);
+  if (!isNaN(n) && n >= 15 && n <= 100) return n;
+  return 33.333333333333336;
+}
+
+// Smooth RPM-accurate vinyl rotation synchronized to system Unix clock (matches Desktop C in multi-screen!)
+(function syncVinylSpinLoop() {
+  if (state.np.active && !state.np.paused) {
+    const v = state.vinyls.find(x => x.id === state.np.vinylId);
+    const rpm = vinylRpmFromSpeed(v?.speed);
+    const deg = ((Date.now() / 1000) * (rpm * 6)) % 360;
+    const rot = `rotate(${deg.toFixed(2)}deg)`;
+    const fsDisc = document.getElementById('fs-vinyl-disc');
+    if (fsDisc) fsDisc.style.transform = rot;
+    const miniDisc = document.querySelector('.np-disc');
+    if (miniDisc) miniDisc.style.transform = rot;
+  }
+  requestAnimationFrame(syncVinylSpinLoop);
+})();
 
 // Live progress ticker every second
 setInterval(() => {
