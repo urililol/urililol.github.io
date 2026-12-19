@@ -7,10 +7,16 @@
   "theme_color": "#0d0f14",
   "icons": [
     {
+      "src": "apple-touch-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ],
   "description": "Gestor personal de colección de vinilos, audiciones, dispositivos y estadísticas."

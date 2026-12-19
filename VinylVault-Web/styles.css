@@ -751,12 +751,23 @@ body.light .pill-red.active   { background: #ef4444; color: #fff; }
   box-shadow: 0 12px 32px rgba(0,0,0,.45);
 }
 
-/* Mobile Responsive */
+/* Mobile Responsive & iOS Standalone PWA Safe Areas */
 @media (max-width: 860px) {
-  .topbar { display: flex; }
-  .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 80; transform: translateX(-100%); box-shadow: 20px 0 60px rgba(0,0,0,.5); }
+  html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+  .topbar {
+    display: flex;
+    padding-top: calc(10px + env(safe-area-inset-top));
+    height: auto;
+    min-height: calc(52px + env(safe-area-inset-top));
+  }
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0; z-index: 80; transform: translateX(-100%);
+    box-shadow: 20px 0 60px rgba(0,0,0,.5);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
   .sidebar.open { transform: translateX(0); }
-  .content { padding: 14px; }
+  .content { padding: 14px 14px calc(22px + env(safe-area-inset-bottom)); }
   .detail-grid { grid-template-columns: 1fr; }
-  .fs-bar { grid-template-columns: 1fr; text-align: center; gap: 10px; }
+  .fs-bar { grid-template-columns: 1fr; text-align: center; gap: 10px; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
 }
