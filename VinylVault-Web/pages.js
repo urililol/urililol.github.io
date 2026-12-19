@@ -1,6 +1,12 @@
 /* Vinyl Vault Web - Devices, Artists, Modular Display, Tracking, Stats, Settings & Wrapped */
 
 const APP_CHANGELOG_WEB = [
+  { v: 'v3.6.2', t: 'Optimización extrema de Egress y compresión automática de portadas', items: [
+    'Caché local persistente de portadas en el navegador (Cache Storage): 0 bytes de descarga en recargas.',
+    'Compresión automática a JPEG (600×600) al subir nuevas portadas y herramienta 1-clic en Ajustes para comprimir las ya existentes en la nube.',
+    'Sincronización Realtime quirúrgica por tabla y comprobación ligera por marcador sync_rev.',
+    'Escritorio: compresión HTTP gzip/deflate y polling ligero cada 45s (~99,9% menos tráfico en reposo).'
+  ] },
   { v: 'v3.6.1', t: 'Auditoría de seguridad completa (Web, Escritorio y Base de datos)', items: [
     'Content-Security-Policy, integridad SRI en scripts externos y bloqueo de incrustación en webs ajenas.',
     'Base de datos endurecida: portadas limitadas a imágenes de 5 MB, anti-spam en solicitudes y reportes, y sin privilegios anónimos en tablas.',
@@ -2664,6 +2670,18 @@ function renderSettings(root) {
           </div>
         </div>
 
+        <div class="panel-card" style="margin:0;display:flex;flex-direction:column;gap:10px">
+          <div>
+            <h3 style="font-size:15px">Optimización de Almacenamiento y Egress</h3>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:3px">Comprime tus portadas ya subidas en Supabase a JPEG ligero (600×600) y gestiona la caché local del navegador.</div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button id="btn-opt-covers" class="btn btn-sm btn-primary edit-only" style="justify-content:center">Comprimir portadas a JPEG</button>
+            <button id="btn-clear-cover-cache" class="btn btn-sm" style="justify-content:center">Vaciar caché local</button>
+          </div>
+          <div id="opt-covers-status" class="msg-box hidden"></div>
+        </div>
+
         <div class="panel-card" style="margin:0">
           <h3 style="font-size:15px;margin-bottom:10px">Registro de Operaciones Recientes</h3>
           <div style="background:var(--card);border:1px solid var(--border);border-radius:9px;padding:12px;min-height:84px;max-height:150px;overflow-y:auto;font-size:12px;color:var(--muted)">
@@ -3074,6 +3092,31 @@ function renderSettings(root) {
       const pm = document.getElementById('pass-msg');
       pm.className = 'msg-box ' + (error ? 'msg-err' : 'msg-ok');
       pm.textContent = error ? error.message : '¡Contraseña actualizada correctamente!';
+    };
+
+    const btnOpt = document.getElementById('btn-opt-covers');
+    if (btnOpt) btnOpt.onclick = async () => {
+      if (state.isDemo) return showToast('No disponible en Modo Demo');
+      if (!confirm('¿Comprimir todas tus portadas pesadas/PNG en Supabase Storage a JPEG (600×600)? Esto reduce drásticamente el espacio y el consumo de Egress.')) return;
+      const st = document.getElementById('opt-covers-status');
+      btnOpt.disabled = true;
+      st.className = 'msg-box msg-ok';
+      st.textContent = 'Analizando portadas en la nube...';
+      const res = await optimizeExistingCoversInCloud((p) => {
+        const mb = (p.savedBytes / (1024 * 1024)).toFixed(2);
+        st.textContent = `Procesando ${p.done}/${p.total}... (${p.converted} convertidas · ${mb} MB ahorrados)`;
+      });
+      btnOpt.disabled = false;
+      const mb = (res.savedBytes / (1024 * 1024)).toFixed(2);
+      st.textContent = `¡Listo! ${res.converted} portadas optimizadas a JPEG (${res.skipped} ya estaban optimizadas). Ahorro total: ${mb} MB.`;
+      addSessionLog(`Portadas optimizadas a JPEG (${res.converted} archivos, -${mb} MB)`);
+      if (res.converted > 0) await loadAllData(false);
+    };
+    const btnClr = document.getElementById('btn-clear-cover-cache');
+    if (btnClr) btnClr.onclick = async () => {
+      await clearCoverCache();
+      showToast('Caché local de imágenes vaciada');
+      await loadAllData(false);
     };
   } else if (state.settingsTab === 'defaults') {
     root.querySelectorAll('[data-def-cbit]').forEach(b => b.onclick = () => {

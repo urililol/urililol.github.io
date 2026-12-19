@@ -139,10 +139,28 @@ let state = {
 
 applyAccentColor(state.accentColor);
 
+let lastLocalWriteMs = 0;
+let syncRevTimer = null;
+
+function bumpSyncRev() {
+  if (!state.user || !sb || state.isDemo) return;
+  lastLocalWriteMs = Date.now();
+  clearTimeout(syncRevTimer);
+  syncRevTimer = setTimeout(() => {
+    if (!state.user || !sb || state.isDemo) return;
+    const rev = String(Date.now());
+    state.settings.sync_rev = rev;
+    sb.from('app_settings').upsert({ user_id: state.user.id, key: 'sync_rev', val: rev }, { onConflict: 'user_id,key' }).then(() => {});
+  }, 900);
+}
+
 function saveSettingToSupabase(key, val) {
   if (!state.user || !sb) return;
   state.settings[key] = String(val);
-  sb.from('app_settings').upsert({ user_id: state.user.id, key, val: String(val) }, { onConflict: 'user_id,key' }).then(() => {});
+  lastLocalWriteMs = Date.now();
+  sb.from('app_settings').upsert({ user_id: state.user.id, key, val: String(val) }, { onConflict: 'user_id,key' }).then(() => {
+    if (key !== 'sync_rev') bumpSyncRev();
+  });
 }
 
 function addSessionLog(msg) {
@@ -217,7 +235,7 @@ function isSmallFormat(fmt) {
   return f.includes('7"') || f.includes('7 ') || f.includes('10"') || f.includes('single');
 }
 
-const APP_VERSION_WEB = '3.6.1';
+const APP_VERSION_WEB = '3.6.2';
 
 function buildDatalistHtml(id, values) {
   const uniq = Array.from(new Set(values.map(v => String(v || '').trim()).filter(Boolean)))
@@ -323,14 +341,236 @@ function getVinylLocation(vid) {
   return { unit: u, shelf: sh, item: it, label: `${u.name}${sh ? ` · ${sh.name}` : ''} · #${num}` };
 }
 
+const COVER_CACHE_NAME = 'vv-covers-v1';
+
+function coverCacheKey(path) {
+  return 'https://vv-cache.local/' + encodeURI(String(path || '').replace(/^\/+/, ''));
+}
+
+async function compressImageToJpeg(fileOrBlob, maxDim = 600, quality = 0.82) {
+  try {
+    const bmp = (typeof createImageBitmap === 'function')
+      ? await createImageBitmap(fileOrBlob)
+      : await new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(fileOrBlob);
+          const img = new Image();
+          img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+          img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+          img.src = url;
+        });
+    const w = bmp.width || bmp.naturalWidth || 600;
+    const h = bmp.height || bmp.naturalHeight || 600;
+    const scale = Math.min(1, maxDim / Math.max(w, h));
+    const tw = Math.max(1, Math.round(w * scale));
+    const th = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0d0f14';
+    ctx.fillRect(0, 0, tw, th);
+    ctx.drawImage(bmp, 0, 0, tw, th);
+    if (typeof bmp.close === 'function') bmp.close();
+    const out = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    return out || fileOrBlob;
+  } catch (_) {
+    return fileOrBlob;
+  }
+}
+
+async function cachePutCover(path, blob) {
+  if (!path || !blob) return;
+  const objUrl = URL.createObjectURL(blob);
+  state.signedUrls[path] = objUrl;
+  state.signedUrlExp[path] = Number.MAX_SAFE_INTEGER;
+  if ('caches' in window) {
+    try {
+      const cache = await caches.open(COVER_CACHE_NAME);
+      await cache.put(coverCacheKey(path), new Response(blob, {
+        headers: { 'Content-Type': blob.type || 'image/jpeg' }
+      }));
+    } catch (_) {}
+  }
+}
+
+async function hydrateCoverUrls(pathList) {
+  if (!sb || state.isDemo) return;
+  const unique = [];
+  const seen = new Set();
+  for (const p of pathList) {
+    if (!p || p.startsWith('http') || p.startsWith('blob:') || seen.has(p)) continue;
+    if (state.signedUrls[p] && state.signedUrls[p].startsWith('blob:')) continue;
+    seen.add(p);
+    unique.push(p);
+  }
+  if (unique.length === 0) return;
+
+  const missing = [];
+  let cache = null;
+  if ('caches' in window) {
+    try { cache = await caches.open(COVER_CACHE_NAME); } catch (_) { cache = null; }
+  }
+
+  // 1. Resolver instantáneamente desde Cache Storage persistente (0 bytes de Egress)
+  if (cache) {
+    await Promise.all(unique.map(async (p) => {
+      try {
+        const hit = await cache.match(coverCacheKey(p));
+        if (hit) {
+          const blob = await hit.blob();
+          if (blob && blob.size > 0) {
+            state.signedUrls[p] = URL.createObjectURL(blob);
+            state.signedUrlExp[p] = Number.MAX_SAFE_INTEGER;
+            return;
+          }
+        }
+      } catch (_) {}
+      missing.push(p);
+    }));
+  } else {
+    unique.forEach(p => {
+      const nowMs = Date.now();
+      if (!state.signedUrls[p] || (state.signedUrlExp[p] || 0) < nowMs + 300000) missing.push(p);
+    });
+  }
+
+  if (missing.length === 0) return;
+
+  // 2. Descargar solo las portadas que no están aún en caché local
+  const { data: signed } = await sb.storage.from('covers').createSignedUrls(missing, 3600);
+  if (!signed || signed.length === 0) return;
+
+  if (!cache) {
+    const expAt = Date.now() + 3600 * 1000;
+    signed.forEach(s => {
+      if (s.path && s.signedUrl) {
+        state.signedUrls[s.path] = s.signedUrl;
+        state.signedUrlExp[s.path] = expAt;
+      }
+    });
+    return;
+  }
+
+  // Descargar en bloques de 6 y guardar en Cache Storage para que nunca vuelvan a consumir Egress
+  const batchSize = 6;
+  for (let i = 0; i < signed.length; i += batchSize) {
+    const slice = signed.slice(i, i + batchSize);
+    await Promise.all(slice.map(async (s) => {
+      if (!s.path || !s.signedUrl) return;
+      try {
+        const r = await fetch(s.signedUrl);
+        if (!r.ok) return;
+        const blob = await r.blob();
+        if (blob && blob.size > 0) await cachePutCover(s.path, blob);
+      } catch (_) {
+        state.signedUrls[s.path] = s.signedUrl;
+        state.signedUrlExp[s.path] = Date.now() + 3600 * 1000;
+      }
+    }));
+  }
+}
+
+async function clearCoverCache() {
+  if ('caches' in window) {
+    try { await caches.delete(COVER_CACHE_NAME); } catch (_) {}
+  }
+  Object.keys(state.signedUrls).forEach(k => {
+    if (state.signedUrls[k]?.startsWith('blob:')) {
+      try { URL.revokeObjectURL(state.signedUrls[k]); } catch (_) {}
+    }
+  });
+  state.signedUrls = {};
+  state.signedUrlExp = {};
+}
+
+async function optimizeExistingCoversInCloud(onProgress) {
+  if (!state.user || !sb || state.isDemo) return { converted: 0, skipped: 0, savedBytes: 0 };
+  const uid = state.user.id;
+  // Listar todos los archivos del usuario en covers/{uid}
+  const files = [];
+  let offset = 0;
+  for (;;) {
+    const { data, error } = await sb.storage.from('covers').list(uid, { limit: 200, offset });
+    if (error || !data || data.length === 0) break;
+    data.forEach(it => { if (it.name && it.id) files.push(it); });
+    if (data.length < 200) break;
+    offset += 200;
+  }
+
+  let converted = 0, skipped = 0, savedBytes = 0;
+  const total = files.length;
+  for (let i = 0; i < total; i++) {
+    const it = files[i];
+    const oldPath = `${uid}/${it.name}`;
+    const origSize = Number(it.metadata?.size || 0);
+    const isJpg = /\.(jpe?g)$/i.test(it.name);
+    if (onProgress) onProgress({ done: i, total, converted, savedBytes, current: it.name });
+
+    // Si ya es JPEG y pesa <= 110 KB, saltar
+    if (isJpg && origSize > 0 && origSize <= 110 * 1024) {
+      skipped++;
+      continue;
+    }
+
+    try {
+      const { data: signed } = await sb.storage.from('covers').createSignedUrl(oldPath, 300);
+      if (!signed?.signedUrl) { skipped++; continue; }
+      const resp = await fetch(signed.signedUrl);
+      if (!resp.ok) { skipped++; continue; }
+      const rawBlob = await resp.blob();
+      const realOrigSize = rawBlob.size || origSize;
+      const jpegBlob = await compressImageToJpeg(rawBlob, 600, 0.82);
+
+      // Si ya era JPEG y no ahorra al menos un 15%, dejarlo como está
+      if (isJpg && jpegBlob.size >= realOrigSize * 0.85) {
+        skipped++;
+        continue;
+      }
+
+      const baseNoExt = it.name.replace(/\.[^.]+$/, '');
+      const newPath = isJpg ? oldPath : `${uid}/${baseNoExt}.jpg`;
+      const { error: upErr } = await sb.storage.from('covers').upload(newPath, jpegBlob, {
+        upsert: true,
+        contentType: 'image/jpeg',
+        cacheControl: '31536000'
+      });
+      if (upErr) { skipped++; continue; }
+
+      if (newPath !== oldPath) {
+        await Promise.all([
+          sb.from('vinyls').update({ cover_image: newPath }).eq('cover_image', oldPath),
+          sb.from('artist_images').update({ image_path: newPath }).eq('image_path', oldPath)
+        ]);
+        await sb.storage.from('covers').remove([oldPath]);
+        if ('caches' in window) {
+          try { const c = await caches.open(COVER_CACHE_NAME); await c.delete(coverCacheKey(oldPath)); } catch (_) {}
+        }
+        delete state.signedUrls[oldPath];
+      }
+
+      await cachePutCover(newPath, jpegBlob);
+      savedBytes += Math.max(0, realOrigSize - jpegBlob.size);
+      converted++;
+    } catch (_) {
+      skipped++;
+    }
+  }
+  if (converted > 0) bumpSyncRev();
+  if (onProgress) onProgress({ done: total, total, converted, savedBytes, current: '' });
+  return { converted, skipped, savedBytes };
+}
+
 async function uploadImageToStorage(file, prefix = 'cover') {
   if (!file || !state.user) return null;
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const path = `${state.user.id}/${prefix}_${Date.now()}.${ext || 'jpg'}`;
-  const { error } = await sb.storage.from('covers').upload(path, file, { upsert: true });
+  const jpegBlob = await compressImageToJpeg(file, 600, 0.82);
+  const path = `${state.user.id}/${prefix}_${Date.now()}.jpg`;
+  const { error } = await sb.storage.from('covers').upload(path, jpegBlob, {
+    upsert: true,
+    contentType: 'image/jpeg',
+    cacheControl: '31536000'
+  });
   if (error) { showToast('Error subiendo imagen: ' + error.message); return null; }
-  const { data } = await sb.storage.from('covers').createSignedUrl(path, 3600);
-  if (data?.signedUrl) state.signedUrls[path] = data.signedUrl;
+  await cachePutCover(path, jpegBlob);
   return path;
 }
 
@@ -663,7 +903,7 @@ function setupAuthUI() {
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('auth-screen').classList.remove('hidden');
   };
-  document.getElementById('btn-refresh').onclick = () => { loadAllData(); showToast('Datos actualizados desde Supabase'); };
+  document.getElementById('btn-refresh').onclick = () => { loadAllData(false); showToast('Datos actualizados desde Supabase'); };
   document.getElementById('btn-menu').onclick = () => document.getElementById('sidebar').classList.toggle('open');
   document.getElementById('btn-top-add').onclick = () => openVinylModal(null);
   document.getElementById('btn-sb-new-vinyl').onclick = () => openVinylModal(null, state.page === 'wishlist' ? 4 : 0);
@@ -737,30 +977,47 @@ function openFeedbackModal() {
 
 let realtimeChannel = null;
 let liveReloadTimer = null;
+let dirtyTables = new Set();
 
-function scheduleLiveReload() {
-  if (!state.user) return;
+function scheduleTableReload(tableName) {
+  if (!state.user || state.isDemo) return;
+  if (Date.now() - lastLocalWriteMs < 2500) return; // Ignorar eco de nuestros propios cambios
   const mr = document.getElementById('modal-root');
   if (mr && mr.innerHTML.trim() !== '') return; // No interrumpir mientras el usuario edita en un modal
+  if (tableName) dirtyTables.add(tableName);
   clearTimeout(liveReloadTimer);
   liveReloadTimer = setTimeout(() => {
-    if (state.user) loadAllData();
-  }, 650);
+    const tbls = Array.from(dirtyTables);
+    dirtyTables.clear();
+    if (state.user && tbls.length > 0) reloadTables(tbls);
+  }, 700);
 }
 
 function startRealtimeSync() {
-  if (!sb || !state.user) return;
+  if (!sb || !state.user || state.isDemo) return;
   if (realtimeChannel) { try { sb.removeChannel(realtimeChannel); } catch {} realtimeChannel = null; }
   realtimeChannel = sb
     .channel('vv-live-' + state.user.id)
-    .on('postgres_changes', { event: '*', schema: 'public' }, () => {
-      scheduleLiveReload();
+    .on('postgres_changes', { event: '*', schema: 'public' }, (payload) => {
+      const tbl = payload?.table || '';
+      if (tbl === 'app_settings' && payload?.new?.key === 'sync_rev') return;
+      scheduleTableReload(tbl);
     })
     .subscribe();
 }
 
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.user) scheduleLiveReload();
+// Al volver a la pestaña, comprobar solo sync_rev (~50 bytes) antes de recargar
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !state.user || !sb || state.isDemo) return;
+  const mr = document.getElementById('modal-root');
+  if (mr && mr.innerHTML.trim() !== '') return;
+  try {
+    const { data } = await sb.from('app_settings').select('val').eq('key', 'sync_rev').maybeSingle();
+    const remoteRev = data?.val || '';
+    if (remoteRev && remoteRev !== (state.settings.sync_rev || '')) {
+      loadAllData(false);
+    }
+  } catch (_) {}
 });
 
 async function onSignedIn(user) {
@@ -769,12 +1026,109 @@ async function onSignedIn(user) {
   document.getElementById('auth-screen').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
   document.getElementById('sb-user-email').textContent = user.email;
-  await loadAllData();
+  await loadAllData(false);
   startRealtimeSync();
 }
 
+function applySyncedSettingsAndDerived() {
+  if (state.settings.cfg_smooth_charts !== undefined) {
+    state.smoothCharts = state.settings.cfg_smooth_charts === '1';
+    localStorage.setItem('vv_smooth_charts', state.smoothCharts ? '1' : '0');
+  }
+  if (state.settings.cfg_default_play_time_mode !== undefined) {
+    state.defaultPlayTimeMode = state.settings.cfg_default_play_time_mode === '1';
+    state.playTimeMode = state.defaultPlayTimeMode;
+    localStorage.setItem('vv_def_play_time', state.defaultPlayTimeMode ? '1' : '0');
+  }
+  if (state.settings.cfg_default_list_mode !== undefined) {
+    state.defaultListMode = state.settings.cfg_default_list_mode === '1';
+    state.listMode = state.defaultListMode;
+    localStorage.setItem('vv_def_list_mode', state.defaultListMode ? '1' : '0');
+  }
+  if (state.settings.theme_mode !== undefined) {
+    const isL = state.settings.theme_mode === 'light';
+    document.body.classList.toggle('light', isL);
+    localStorage.setItem('vv_theme', isL ? 'light' : 'dark');
+    applyThemeUI();
+  }
+  if (state.settings.theme_accent !== undefined) {
+    const idx = Number(state.settings.theme_accent);
+    if (!isNaN(idx) && ACCENT_PRESETS[idx]) {
+      state.accentColor = ACCENT_PRESETS[idx].id;
+      applyAccentColor(state.accentColor);
+    }
+  }
+
+  if (!state.dispDirty) {
+    state.dispDraft = {
+      units: JSON.parse(JSON.stringify(state.storageUnits)),
+      shelves: JSON.parse(JSON.stringify(state.storageShelves)),
+      items: JSON.parse(JSON.stringify(state.storageItems))
+    };
+  }
+
+  const playMap = {};
+  state.plays.forEach(p => {
+    if (!playMap[p.vinyl_id]) playMap[p.vinyl_id] = { count: 0, last: '' };
+    playMap[p.vinyl_id].count++;
+    if (p.played_at > playMap[p.vinyl_id].last) playMap[p.vinyl_id].last = p.played_at;
+  });
+  state.vinyls.forEach(v => {
+    v.play_count = playMap[v.id]?.count || 0;
+    v.last_played = playMap[v.id]?.last || '';
+  });
+}
+
+async function reloadTables(tables) {
+  if (!state.user || !sb || state.isDemo) return;
+  const set = new Set(tables);
+  const jobs = [];
+  const fetchMap = {
+    vinyls:            () => sb.from('vinyls').select('*').order('id').then(r => { state.vinyls = r.data || []; }),
+    plays:             () => sb.from('plays').select('*').order('played_at', { ascending: true }).then(r => { state.plays = r.data || []; }),
+    play_devices:      () => sb.from('play_devices').select('*').then(r => { state.playDevices = r.data || []; }),
+    turntables:        () => sb.from('turntables').select('*').order('id').then(r => { state.turntables = r.data || []; }),
+    stylus_history:    () => sb.from('stylus_history').select('*').order('installed_at', { ascending: false }).then(r => { state.stylusHistory = r.data || []; }),
+    price_history:     () => sb.from('price_history').select('*').order('recorded_at', { ascending: true }).then(r => { state.priceHistory = r.data || []; }),
+    tag_categories:    () => sb.from('tag_categories').select('*').order('name').then(r => { state.tagCategories = r.data || []; }),
+    tag_values:        () => sb.from('tag_values').select('*').order('value').then(r => { state.tagValues = r.data || []; }),
+    vinyl_tag_links:   () => sb.from('vinyl_tag_links').select('*').then(r => { state.vinylTagLinks = r.data || []; }),
+    custom_tags:       () => sb.from('custom_tags').select('*').order('name').then(r => { state.customTags = r.data || []; }),
+    vinyl_custom_tags: () => sb.from('vinyl_custom_tags').select('*').then(r => { state.vinylCustomTags = r.data || []; }),
+    artist_images:     () => sb.from('artist_images').select('*').then(r => {
+      state.artistImages = {};
+      (r.data || []).forEach(x => { state.artistImages[x.artist_name.toLowerCase()] = x.image_path; });
+    }),
+    storage_units:     () => sb.from('storage_units').select('*').order('sort_order').then(r => { state.storageUnits = r.data || []; }),
+    storage_shelves:   () => sb.from('storage_shelves').select('*').order('sort_order').then(r => { state.storageShelves = r.data || []; }),
+    storage_items:     () => sb.from('storage_items').select('*').order('position').then(r => { state.storageItems = r.data || []; }),
+    app_settings:      () => sb.from('app_settings').select('*').then(r => {
+      state.settings = {};
+      (r.data || []).forEach(x => { state.settings[x.key] = x.val; });
+    }),
+    access_requests:   () => state.isAdmin ? sb.from('access_requests').select('*').order('created_at', { ascending: false }).then(r => { state.accessRequests = r.data || []; }) : Promise.resolve(),
+    feedback_reports:  () => state.isAdmin ? sb.from('feedback_reports').select('*').order('created_at', { ascending: false }).then(r => { state.feedbackReports = r.data || []; }) : Promise.resolve()
+  };
+
+  set.forEach(t => { if (fetchMap[t]) jobs.push(fetchMap[t]()); });
+  if (jobs.length === 0) return;
+  await Promise.all(jobs);
+
+  if (set.has('vinyls') || set.has('artist_images')) {
+    const paths = [];
+    if (set.has('vinyls')) state.vinyls.forEach(v => { if (v.cover_image) paths.push(v.cover_image); });
+    if (set.has('artist_images')) Object.values(state.artistImages).forEach(p => { if (p) paths.push(p); });
+    await hydrateCoverUrls(paths);
+  }
+
+  applySyncedSettingsAndDerived();
+  checkNowPlayingFromHistory();
+  renderAll();
+}
+
 /* ==================== DATA LOADING (ALL 17 TABLES) ==================== */
-async function loadAllData() {
+async function loadAllData(isLocalMutation = true) {
+  if (isLocalMutation) bumpSyncRev();
   const [
     vRes, pRes, pdRes, ttRes, shRes, phRes,
     tcRes, tvRes, vtlRes, ctRes, vctRes,
@@ -817,43 +1171,6 @@ async function loadAllData() {
   state.settings = {};
   (stRes.data || []).forEach(r => { state.settings[r.key] = r.val; });
 
-  // Apply cloud-synced settings from app_settings (shared with Desktop)
-  if (state.settings.cfg_smooth_charts !== undefined) {
-    state.smoothCharts = state.settings.cfg_smooth_charts === '1';
-    localStorage.setItem('vv_smooth_charts', state.smoothCharts ? '1' : '0');
-  }
-  if (state.settings.cfg_default_play_time_mode !== undefined) {
-    state.defaultPlayTimeMode = state.settings.cfg_default_play_time_mode === '1';
-    state.playTimeMode = state.defaultPlayTimeMode;
-    localStorage.setItem('vv_def_play_time', state.defaultPlayTimeMode ? '1' : '0');
-  }
-  if (state.settings.cfg_default_list_mode !== undefined) {
-    state.defaultListMode = state.settings.cfg_default_list_mode === '1';
-    state.listMode = state.defaultListMode;
-    localStorage.setItem('vv_def_list_mode', state.defaultListMode ? '1' : '0');
-  }
-  if (state.settings.theme_mode !== undefined) {
-    const isL = state.settings.theme_mode === 'light';
-    document.body.classList.toggle('light', isL);
-    localStorage.setItem('vv_theme', isL ? 'light' : 'dark');
-    applyThemeUI();
-  }
-  if (state.settings.theme_accent !== undefined) {
-    const idx = Number(state.settings.theme_accent);
-    if (!isNaN(idx) && ACCENT_PRESETS[idx]) {
-      state.accentColor = ACCENT_PRESETS[idx].id;
-      applyAccentColor(state.accentColor);
-    }
-  }
-
-  if (!state.dispDirty) {
-    state.dispDraft = {
-      units: JSON.parse(JSON.stringify(state.storageUnits)),
-      shelves: JSON.parse(JSON.stringify(state.storageShelves)),
-      items: JSON.parse(JSON.stringify(state.storageItems))
-    };
-  }
-
   if (state.isAdmin) {
     const [arRes, fbRes] = await Promise.all([
       sb.from('access_requests').select('*').order('created_at', { ascending: false }),
@@ -863,38 +1180,13 @@ async function loadAllData() {
     state.feedbackReports = fbRes.data || [];
   }
 
-  // Batch sign only missing or nearly-expired cover & artist image paths (prevents image flicker & saves bandwidth)
-  const nowMs = Date.now();
-  const paths = new Set();
-  const needSign = (p) => p && !p.startsWith('http') && (!state.signedUrls[p] || (state.signedUrlExp[p] || 0) < nowMs + 300000);
-  state.vinyls.forEach(v => { if (needSign(v.cover_image)) paths.add(v.cover_image); });
-  Object.values(state.artistImages).forEach(p => { if (needSign(p)) paths.add(p); });
-  if (paths.size > 0) {
-    const arr = Array.from(paths);
-    const { data: signed } = await sb.storage.from('covers').createSignedUrls(arr, 3600);
-    if (signed) {
-      const expAt = nowMs + 3600 * 1000;
-      signed.forEach(s => {
-        if (s.path && s.signedUrl) {
-          state.signedUrls[s.path] = s.signedUrl;
-          state.signedUrlExp[s.path] = expAt;
-        }
-      });
-    }
-  }
+  // Hidratar portadas desde Cache Storage persistente (0 bytes de Egress en recargas)
+  const coverPaths = [];
+  state.vinyls.forEach(v => { if (v.cover_image) coverPaths.push(v.cover_image); });
+  Object.values(state.artistImages).forEach(p => { if (p) coverPaths.push(p); });
+  await hydrateCoverUrls(coverPaths);
 
-  // Reconstruct play_count and last_played on vinyls
-  const playMap = {};
-  state.plays.forEach(p => {
-    if (!playMap[p.vinyl_id]) playMap[p.vinyl_id] = { count: 0, last: '' };
-    playMap[p.vinyl_id].count++;
-    if (p.played_at > playMap[p.vinyl_id].last) playMap[p.vinyl_id].last = p.played_at;
-  });
-  state.vinyls.forEach(v => {
-    v.play_count = playMap[v.id]?.count || 0;
-    v.last_played = playMap[v.id]?.last || '';
-  });
-
+  applySyncedSettingsAndDerived();
   checkNowPlayingFromHistory();
   renderAll();
 }
