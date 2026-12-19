@@ -483,81 +483,82 @@ async function clearCoverCache() {
   state.signedUrlExp = {};
 }
 
-async function optimizeExistingCoversInCloud(onProgress) {
-  if (!state.user || !sb || state.isDemo) return { converted: 0, skipped: 0, savedBytes: 0 };
-  const uid = state.user.id;
-  // Listar todos los archivos del usuario en covers/{uid}
-  const files = [];
-  let offset = 0;
-  for (;;) {
-    const { data, error } = await sb.storage.from('covers').list(uid, { limit: 200, offset });
-    if (error || !data || data.length === 0) break;
-    data.forEach(it => { if (it.name && it.id) files.push(it); });
-    if (data.length < 200) break;
-    offset += 200;
-  }
+async function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onloadend = () => {
+      const s = String(r.result || '');
+      const idx = s.indexOf(',');
+      resolve(idx >= 0 ? s.slice(idx + 1) : s);
+    };
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
 
-  let converted = 0, skipped = 0, savedBytes = 0;
-  const total = files.length;
-  for (let i = 0; i < total; i++) {
-    const it = files[i];
-    const oldPath = `${uid}/${it.name}`;
-    const origSize = Number(it.metadata?.size || 0);
-    const isJpg = /\.(jpe?g)$/i.test(it.name);
-    if (onProgress) onProgress({ done: i, total, converted, savedBytes, current: it.name });
+async function optimizeCoversForUsersAdmin(usersList, onProgress) {
+  if (!state.user || !state.isAdmin || !sb || state.isDemo) return { converted: 0, skipped: 0, savedBytes: 0, touchedSelf: false };
+  let totalConverted = 0, totalSkipped = 0, totalSavedBytes = 0, touchedSelf = false;
+  const totalUsers = usersList.length;
 
-    // Si ya es JPEG y pesa <= 110 KB, saltar
-    if (isJpg && origSize > 0 && origSize <= 110 * 1024) {
-      skipped++;
-      continue;
-    }
+  for (let ui = 0; ui < totalUsers; ui++) {
+    const u = usersList[ui];
+    const label = u.email || u.id;
+    if (onProgress) onProgress({ userIdx: ui + 1, totalUsers, userEmail: label, done: 0, total: 0, converted: totalConverted, savedBytes: totalSavedBytes, phase: 'list' });
 
-    try {
-      const { data: signed } = await sb.storage.from('covers').createSignedUrl(oldPath, 300);
-      if (!signed?.signedUrl) { skipped++; continue; }
-      const resp = await fetch(signed.signedUrl);
-      if (!resp.ok) { skipped++; continue; }
-      const rawBlob = await resp.blob();
-      const realOrigSize = rawBlob.size || origSize;
-      const jpegBlob = await compressImageToJpeg(rawBlob, 600, 0.82);
+    const { data, error } = await sb.functions.invoke('admin-users', {
+      body: { action: 'list_user_covers', target_user_id: u.id }
+    });
+    if (error || !data?.ok) continue;
+    totalSkipped += Number(data.skipped_already_small || 0);
+    const files = data.files || [];
+    let userConverted = 0;
 
-      // Si ya era JPEG y no ahorra al menos un 15%, dejarlo como está
-      if (isJpg && jpegBlob.size >= realOrigSize * 0.85) {
-        skipped++;
-        continue;
-      }
-
-      const baseNoExt = it.name.replace(/\.[^.]+$/, '');
-      const newPath = isJpg ? oldPath : `${uid}/${baseNoExt}.jpg`;
-      const { error: upErr } = await sb.storage.from('covers').upload(newPath, jpegBlob, {
-        upsert: true,
-        contentType: 'image/jpeg',
-        cacheControl: '31536000'
-      });
-      if (upErr) { skipped++; continue; }
-
-      if (newPath !== oldPath) {
-        await Promise.all([
-          sb.from('vinyls').update({ cover_image: newPath }).eq('cover_image', oldPath),
-          sb.from('artist_images').update({ image_path: newPath }).eq('image_path', oldPath)
-        ]);
-        await sb.storage.from('covers').remove([oldPath]);
-        if ('caches' in window) {
-          try { const c = await caches.open(COVER_CACHE_NAME); await c.delete(coverCacheKey(oldPath)); } catch (_) {}
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (onProgress) onProgress({ userIdx: ui + 1, totalUsers, userEmail: label, done: i, total: files.length, converted: totalConverted, savedBytes: totalSavedBytes, phase: 'work' });
+      if (!f.signedUrl) { totalSkipped++; continue; }
+      try {
+        const resp = await fetch(f.signedUrl);
+        if (!resp.ok) { totalSkipped++; continue; }
+        const rawBlob = await resp.blob();
+        const origSize = rawBlob.size || f.size || 0;
+        const isJpg = /\.(jpe?g)$/i.test(f.name);
+        const jpegBlob = await compressImageToJpeg(rawBlob, 600, 0.82);
+        if (isJpg && jpegBlob.size >= origSize * 0.85) {
+          totalSkipped++;
+          continue;
         }
-        delete state.signedUrls[oldPath];
-      }
+        const baseNoExt = f.name.replace(/\.[^.]+$/, '');
+        const newPath = isJpg ? f.path : `${u.id}/${baseNoExt}.jpg`;
+        const b64 = await blobToBase64(jpegBlob);
+        const { data: repData, error: repErr } = await sb.functions.invoke('admin-users', {
+          body: { action: 'replace_cover', target_user_id: u.id, old_path: f.path, new_path: newPath, jpeg_base64: b64 }
+        });
+        if (repErr || !repData?.ok) { totalSkipped++; continue; }
 
-      await cachePutCover(newPath, jpegBlob);
-      savedBytes += Math.max(0, realOrigSize - jpegBlob.size);
-      converted++;
-    } catch (_) {
-      skipped++;
+        if (u.id === state.user.id) {
+          touchedSelf = true;
+          if (newPath !== f.path && 'caches' in window) {
+            try { const c = await caches.open(COVER_CACHE_NAME); await c.delete(coverCacheKey(f.path)); } catch (_) {}
+            delete state.signedUrls[f.path];
+          }
+          await cachePutCover(newPath, jpegBlob);
+        }
+        totalSavedBytes += Math.max(0, origSize - jpegBlob.size);
+        totalConverted++;
+        userConverted++;
+      } catch (_) {
+        totalSkipped++;
+      }
+    }
+
+    if (userConverted > 0) {
+      await sb.functions.invoke('admin-users', { body: { action: 'bump_sync_rev', target_user_id: u.id } });
     }
   }
-  if (converted > 0) bumpSyncRev();
-  if (onProgress) onProgress({ done: total, total, converted, savedBytes, current: '' });
-  return { converted, skipped, savedBytes };
+  if (onProgress) onProgress({ userIdx: totalUsers, totalUsers, userEmail: '', done: 1, total: 1, converted: totalConverted, savedBytes: totalSavedBytes, phase: 'done' });
+  return { converted: totalConverted, skipped: totalSkipped, savedBytes: totalSavedBytes, touchedSelf };
 }
 
 async function uploadImageToStorage(file, prefix = 'cover') {

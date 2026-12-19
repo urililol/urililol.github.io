@@ -2670,18 +2670,6 @@ function renderSettings(root) {
           </div>
         </div>
 
-        <div class="panel-card" style="margin:0;display:flex;flex-direction:column;gap:10px">
-          <div>
-            <h3 style="font-size:15px">Optimización de Almacenamiento y Egress</h3>
-            <div style="font-size:11.5px;color:var(--muted);margin-top:3px">Comprime tus portadas ya subidas en Supabase a JPEG ligero (600×600) y gestiona la caché local del navegador.</div>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <button id="btn-opt-covers" class="btn btn-sm btn-primary edit-only" style="justify-content:center">Comprimir portadas a JPEG</button>
-            <button id="btn-clear-cover-cache" class="btn btn-sm" style="justify-content:center">Vaciar caché local</button>
-          </div>
-          <div id="opt-covers-status" class="msg-box hidden"></div>
-        </div>
-
         <div class="panel-card" style="margin:0">
           <h3 style="font-size:15px;margin-bottom:10px">Registro de Operaciones Recientes</h3>
           <div style="background:var(--card);border:1px solid var(--border);border-radius:9px;padding:12px;min-height:84px;max-height:150px;overflow-y:auto;font-size:12px;color:var(--muted)">
@@ -2815,10 +2803,15 @@ function renderSettings(root) {
 
     content = `
       <div class="panel-card">
-        <div class="panel-card-hdr">
+        <div class="panel-card-hdr" style="flex-wrap:wrap;gap:8px">
           <h3>Usuarios y Almacenamiento (${state.adminUsers.length})</h3>
-          <button id="adm-reload-u" class="btn btn-xs btn-primary">${state.adminUsersLoading ? 'Cargando...' : '↻ Actualizar'}</button>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <button id="adm-opt-sel" class="btn btn-xs btn-green">Comprimir JPEG (Seleccionados)</button>
+            <button id="adm-opt-all" class="btn btn-xs btn-primary">Comprimir JPEG (Todos)</button>
+            <button id="adm-reload-u" class="btn btn-xs">${state.adminUsersLoading ? 'Cargando...' : '↻ Actualizar'}</button>
+          </div>
         </div>
+        <div id="adm-opt-status" class="msg-box hidden" style="margin-bottom:12px"></div>
         <div class="stat-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:14px">
           <div class="stat-kpi" style="--kpi-accent:#06b6d4"><div class="stat-kpi-lbl">USUARIOS</div><div class="stat-kpi-val" style="color:#22d3ee">${state.adminUsers.length}</div></div>
           <div class="stat-kpi" style="--kpi-accent:#a855f7"><div class="stat-kpi-lbl">STORAGE (PORTADAS)</div><div class="stat-kpi-val" style="color:#c084fc">${fmtBytes(totStorage)}</div><div class="stat-kpi-sub">${totFiles} archivos</div></div>
@@ -2826,11 +2819,12 @@ function renderSettings(root) {
         </div>
         ${state.adminUsersLoading && !state.adminUsers.length ? '<p style="color:var(--muted);font-size:13px">Cargando usuarios y uso de almacenamiento...</p>' : `
           <div class="v-table-wrap"><table class="v-table">
-            <thead><tr><th>Usuario</th><th>Vinilos / Escuchas</th><th>Storage</th><th>Total aprox.</th><th>Último acceso</th><th>Acciones</th></tr></thead>
+            <thead><tr><th style="width:28px"><input type="checkbox" id="adm-chk-all" title="Seleccionar todos" /></th><th>Usuario</th><th>Vinilos / Escuchas</th><th>Storage</th><th>Total aprox.</th><th>Último acceso</th><th>Acciones</th></tr></thead>
             <tbody>${state.adminUsers.map(u => {
               const isSelf = state.user && u.id === state.user.id;
               const lastIn = u.last_sign_in_at ? u.last_sign_in_at.slice(0, 16).replace('T', ' ') : 'Nunca';
               return `<tr>
+                <td><input type="checkbox" class="adm-u-chk" value="${esc(u.id)}" /></td>
                 <td>
                   <strong>${esc(u.email)}</strong>
                   ${u.role === 'admin' ? '<span class="cfg-ct-badge txt" style="margin-left:6px">Admin</span>' : ''}
@@ -3093,31 +3087,6 @@ function renderSettings(root) {
       pm.className = 'msg-box ' + (error ? 'msg-err' : 'msg-ok');
       pm.textContent = error ? error.message : '¡Contraseña actualizada correctamente!';
     };
-
-    const btnOpt = document.getElementById('btn-opt-covers');
-    if (btnOpt) btnOpt.onclick = async () => {
-      if (state.isDemo) return showToast('No disponible en Modo Demo');
-      if (!confirm('¿Comprimir todas tus portadas pesadas/PNG en Supabase Storage a JPEG (600×600)? Esto reduce drásticamente el espacio y el consumo de Egress.')) return;
-      const st = document.getElementById('opt-covers-status');
-      btnOpt.disabled = true;
-      st.className = 'msg-box msg-ok';
-      st.textContent = 'Analizando portadas en la nube...';
-      const res = await optimizeExistingCoversInCloud((p) => {
-        const mb = (p.savedBytes / (1024 * 1024)).toFixed(2);
-        st.textContent = `Procesando ${p.done}/${p.total}... (${p.converted} convertidas · ${mb} MB ahorrados)`;
-      });
-      btnOpt.disabled = false;
-      const mb = (res.savedBytes / (1024 * 1024)).toFixed(2);
-      st.textContent = `¡Listo! ${res.converted} portadas optimizadas a JPEG (${res.skipped} ya estaban optimizadas). Ahorro total: ${mb} MB.`;
-      addSessionLog(`Portadas optimizadas a JPEG (${res.converted} archivos, -${mb} MB)`);
-      if (res.converted > 0) await loadAllData(false);
-    };
-    const btnClr = document.getElementById('btn-clear-cover-cache');
-    if (btnClr) btnClr.onclick = async () => {
-      await clearCoverCache();
-      showToast('Caché local de imágenes vaciada');
-      await loadAllData(false);
-    };
   } else if (state.settingsTab === 'defaults') {
     root.querySelectorAll('[data-def-cbit]').forEach(b => b.onclick = () => {
       let m = Number(localStorage.getItem('vv_def_coll_mask') || ((1 << 0) | (1 << 1)));
@@ -3186,6 +3155,55 @@ function renderSettings(root) {
     if (!state.adminUsersLoaded && !state.adminUsersLoading) loadAdminUsers();
     const bRel = document.getElementById('adm-reload-u');
     if (bRel) bRel.onclick = loadAdminUsers;
+
+    const chkAll = document.getElementById('adm-chk-all');
+    if (chkAll) chkAll.onchange = () => {
+      root.querySelectorAll('.adm-u-chk').forEach(c => { c.checked = chkAll.checked; });
+    };
+
+    const runAdminCoverOpt = async (targets) => {
+      if (!targets.length) return showToast('Selecciona al menos un usuario en la tabla');
+      const scopeTxt = targets.length === state.adminUsers.length ? `TODOS los usuarios (${targets.length})` : `${targets.length} usuario(s) seleccionado(s)`;
+      if (!confirm(`¿Comprimir a JPEG (600×600) las portadas pesadas/PNG de ${scopeTxt}?\n\nEsto actualiza sus portadas en Storage y en la base de datos.`)) return;
+      const bSel = document.getElementById('adm-opt-sel');
+      const bAll = document.getElementById('adm-opt-all');
+      const st = document.getElementById('adm-opt-status');
+      if (bSel) bSel.disabled = true;
+      if (bAll) bAll.disabled = true;
+      if (st) {
+        st.className = 'msg-box msg-ok';
+        st.textContent = 'Iniciando optimización de portadas...';
+      }
+      const res = await optimizeCoversForUsersAdmin(targets, (p) => {
+        if (!st) return;
+        const mb = (p.savedBytes / (1024 * 1024)).toFixed(2);
+        if (p.phase === 'list') {
+          st.textContent = `Usuario ${p.userIdx}/${p.totalUsers} (${p.userEmail}): analizando archivos...`;
+        } else if (p.phase === 'work') {
+          st.textContent = `Usuario ${p.userIdx}/${p.totalUsers} (${p.userEmail}): ${p.done}/${p.total} · ${p.converted} convertidas · ${mb} MB ahorrados`;
+        }
+      });
+      if (bSel) bSel.disabled = false;
+      if (bAll) bAll.disabled = false;
+      const mb = (res.savedBytes / (1024 * 1024)).toFixed(2);
+      showToast(`Optimización completada: ${res.converted} portadas a JPEG (-${mb} MB)`);
+      addSessionLog(`Admin JPEG: ${res.converted} portadas comprimidas (-${mb} MB)`);
+      if (res.touchedSelf && res.converted > 0) await loadAllData(false);
+      await loadAdminUsers();
+      const stAfter = document.getElementById('adm-opt-status');
+      if (stAfter) {
+        stAfter.className = 'msg-box msg-ok';
+        stAfter.textContent = `¡Listo! ${res.converted} portadas comprimidas a JPEG (${res.skipped} ya optimizadas). Ahorro total: ${mb} MB.`;
+      }
+    };
+
+    const bOptSel = document.getElementById('adm-opt-sel');
+    if (bOptSel) bOptSel.onclick = () => {
+      const selIds = new Set(Array.from(root.querySelectorAll('.adm-u-chk:checked')).map(c => c.value));
+      runAdminCoverOpt(state.adminUsers.filter(u => selIds.has(u.id)));
+    };
+    const bOptAll = document.getElementById('adm-opt-all');
+    if (bOptAll) bOptAll.onclick = () => runAdminCoverOpt(state.adminUsers);
 
     root.querySelectorAll('[data-wipe-u]').forEach(b => b.onclick = async () => {
       const uid = b.dataset.wipeU, em = b.dataset.wipeEm;
