@@ -292,7 +292,7 @@ function applyBasicMode() {
 function applyThemeUI() {
   const isLight = document.body.classList.contains('light');
   const btn = document.getElementById('btn-sb-theme');
-  if (btn) btn.textContent = isLight ? 'Tema: Claro (Cambiar)' : 'Tema: Oscuro (Cambiar)';
+  if (btn) btn.textContent = isLight ? '☀️ Claro' : '🌙 Oscuro';
 }
 
 function getDateBounds() {
