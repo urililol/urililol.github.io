@@ -48,6 +48,10 @@ let state = {
   demoMode: false,
   page: 'collection',
   // DB Tables
+  showHidden: false,
+  allVinyls: [],
+  allPlays: [],
+  allStorageItems: [],
   vinyls: [],
   plays: [],
   playDevices: [],
@@ -922,6 +926,14 @@ function setupAuthUI() {
     saveSettingToSupabase('theme_mode', isL ? 'light' : 'dark');
     applyThemeUI();
   };
+  const bHid = document.getElementById('btn-sb-hidden');
+  if (bHid) bHid.onclick = () => {
+    state.showHidden = !state.showHidden;
+    applyHiddenVisibility();
+    checkNowPlayingFromHistory();
+    renderAll();
+    showToast(state.showHidden ? 'Mostrando vinilos ocultos' : 'Vinilos ocultos escondidos');
+  };
   document.getElementById('btn-sb-suggest').onclick = openRandomSuggestionModal;
   document.getElementById('btn-sb-session').onclick = openSessionModal;
   const bFb = document.getElementById('btn-sb-feedback');
@@ -1143,13 +1155,39 @@ function applySyncedSettingsAndDerived() {
   });
 }
 
+function applyHiddenVisibility() {
+  if (!state.allVinyls.length && state.vinyls.length) state.allVinyls = state.vinyls;
+  if (!state.allPlays.length && state.plays.length) state.allPlays = state.plays;
+  if (!state.allStorageItems.length && state.storageItems.length) state.allStorageItems = state.storageItems;
+  const rawV = state.allVinyls || [];
+  const rawP = state.allPlays || [];
+  const rawS = state.allStorageItems || [];
+  state.vinyls = state.showHidden ? rawV : rawV.filter(v => !v.is_hidden);
+  const visIds = new Set(state.vinyls.map(v => v.id));
+  state.plays = state.showHidden ? rawP : rawP.filter(p => visIds.has(p.vinyl_id));
+  state.storageItems = state.showHidden ? rawS : rawS.filter(it => visIds.has(it.vinyl_id));
+  if (state.selectedVinylId && !visIds.has(state.selectedVinylId)) state.selectedVinylId = 0;
+  if (state.selectedArtist) {
+    const hasArt = state.vinyls.some(v => splitArtists(v.artist).some(a => a.toLowerCase() === state.selectedArtist.toLowerCase()));
+    if (!hasArt) state.selectedArtist = '';
+  }
+  const btn = document.getElementById('btn-sb-hidden');
+  if (btn) {
+    btn.textContent = state.showHidden ? '🔓' : '🔒';
+    btn.title = state.showHidden ? 'Ocultar vinilos ocultos' : 'Mostrar vinilos ocultos';
+    btn.style.background = state.showHidden ? 'var(--amber)' : '';
+    btn.style.color = state.showHidden ? '#0b0e14' : '';
+    btn.style.borderColor = state.showHidden ? 'var(--amber)' : '';
+  }
+}
+
 async function reloadTables(tables) {
   if (!state.user || !sb || state.isDemo) return;
   const set = new Set(tables);
   const jobs = [];
   const fetchMap = {
-    vinyls:            () => sb.from('vinyls').select('*').order('id').then(r => { state.vinyls = r.data || []; }),
-    plays:             () => sb.from('plays').select('*').order('played_at', { ascending: true }).then(r => { state.plays = r.data || []; }),
+    vinyls:            () => sb.from('vinyls').select('*').order('id').then(r => { state.allVinyls = r.data || []; }),
+    plays:             () => sb.from('plays').select('*').order('played_at', { ascending: true }).then(r => { state.allPlays = r.data || []; }),
     play_devices:      () => sb.from('play_devices').select('*').then(r => { state.playDevices = r.data || []; }),
     turntables:        () => sb.from('turntables').select('*').order('id').then(r => { state.turntables = r.data || []; }),
     stylus_history:    () => sb.from('stylus_history').select('*').order('installed_at', { ascending: false }).then(r => { state.stylusHistory = r.data || []; }),
@@ -1165,7 +1203,7 @@ async function reloadTables(tables) {
     }),
     storage_units:     () => sb.from('storage_units').select('*').order('sort_order').then(r => { state.storageUnits = r.data || []; }),
     storage_shelves:   () => sb.from('storage_shelves').select('*').order('sort_order').then(r => { state.storageShelves = r.data || []; }),
-    storage_items:     () => sb.from('storage_items').select('*').order('position').then(r => { state.storageItems = r.data || []; }),
+    storage_items:     () => sb.from('storage_items').select('*').order('position').then(r => { state.allStorageItems = r.data || []; }),
     app_settings:      () => sb.from('app_settings').select('*').then(r => {
       state.settings = {};
       (r.data || []).forEach(x => { state.settings[x.key] = x.val; });
@@ -1178,9 +1216,12 @@ async function reloadTables(tables) {
   if (jobs.length === 0) return;
   await Promise.all(jobs);
 
+  if (set.has('vinyls') || set.has('plays') || set.has('storage_items')) {
+    applyHiddenVisibility();
+  }
   if (set.has('vinyls') || set.has('artist_images')) {
     const paths = [];
-    if (set.has('vinyls')) state.vinyls.forEach(v => { if (v.cover_image) paths.push(v.cover_image); });
+    if (set.has('vinyls')) state.allVinyls.forEach(v => { if (v.cover_image) paths.push(v.cover_image); });
     if (set.has('artist_images')) Object.values(state.artistImages).forEach(p => { if (p) paths.push(p); });
     await hydrateCoverUrls(paths);
   }
@@ -1216,8 +1257,8 @@ async function loadAllData(isLocalMutation = true) {
     sb.from('app_settings').select('*')
   ]);
 
-  state.vinyls = vRes.data || [];
-  state.plays = pRes.data || [];
+  state.allVinyls = vRes.data || [];
+  state.allPlays = pRes.data || [];
   state.playDevices = pdRes.data || [];
   state.turntables = ttRes.data || [];
   state.stylusHistory = shRes.data || [];
@@ -1231,9 +1272,10 @@ async function loadAllData(isLocalMutation = true) {
   (aiRes.data || []).forEach(r => { state.artistImages[r.artist_name.toLowerCase()] = r.image_path; });
   state.storageUnits = suRes.data || [];
   state.storageShelves = ssRes.data || [];
-  state.storageItems = siRes.data || [];
+  state.allStorageItems = siRes.data || [];
   state.settings = {};
   (stRes.data || []).forEach(r => { state.settings[r.key] = r.val; });
+  applyHiddenVisibility();
 
   if (state.isAdmin) {
     const [arRes, fbRes] = await Promise.all([
@@ -1246,7 +1288,7 @@ async function loadAllData(isLocalMutation = true) {
 
   // Hidratar portadas desde Cache Storage persistente (0 bytes de Egress en recargas)
   const coverPaths = [];
-  state.vinyls.forEach(v => { if (v.cover_image) coverPaths.push(v.cover_image); });
+  state.allVinyls.forEach(v => { if (v.cover_image) coverPaths.push(v.cover_image); });
   Object.values(state.artistImages).forEach(p => { if (p) coverPaths.push(p); });
   await hydrateCoverUrls(coverPaths);
 
@@ -1581,6 +1623,7 @@ function formatVinylSpecLine(v) {
   parts.push(v.speed || '33 RPM');
   parts.push(v.cond || 'NM');
   if (v.status === 0 || v.status === 1) parts.push(v.is_sealed ? 'Sellado' : 'Abierto');
+  if (v.is_hidden) parts.push('🔒 Oculto');
   parts.push(`${v.discs_count || 1} LP (${v.duration_minutes || 40}m)`);
   return parts.join(' · ');
 }
@@ -2507,6 +2550,7 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
     status: v ? v.status : defaultStatus,
     cond: v?.cond || 'NM',
     is_sealed: v?.is_sealed ? 1 : 0,
+    is_hidden: v?.is_hidden ? 1 : 0,
     purchase_price: v?.purchase_price || '',
     purchase_date: v?.purchase_date || '',
     receive_date: v?.receive_date || '',
@@ -2728,9 +2772,12 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
             </div>
           </div>
 
-          <div style="display:flex;justify-content:flex-end;gap:10px">
-            <button type="button" id="fv-cancel" class="btn" style="min-width:120px">Cancelar</button>
-            <button type="submit" class="btn btn-primary" style="min-width:140px">Guardar</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <button type="button" id="fv-toggle-hidden" class="btn" style="min-width:140px;${d.is_hidden ? 'background:var(--amber);color:#0b0e14;border-color:var(--amber)' : ''}">${d.is_hidden ? '🔒 Vinilo: Oculto' : '👁 Vinilo: Visible'}</button>
+            <div style="display:flex;gap:10px">
+              <button type="button" id="fv-cancel" class="btn" style="min-width:120px">Cancelar</button>
+              <button type="submit" class="btn btn-primary" style="min-width:140px">Guardar</button>
+            </div>
           </div>
         </form>
       </div>
@@ -2739,6 +2786,7 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
     document.getElementById('md-x').onclick = closeModal;
     document.getElementById('fv-cancel').onclick = closeModal;
     document.getElementById('fv-status-sel').onchange = (e) => { syncFromDom(); d.status = Number(e.target.value); renderForm(); };
+    document.getElementById('fv-toggle-hidden').onclick = () => { syncFromDom(); d.is_hidden = d.is_hidden ? 0 : 1; renderForm(); };
     root.querySelectorAll('[data-seal]').forEach(b => b.onclick = () => { syncFromDom(); d.is_sealed = Number(b.dataset.seal); renderForm(); });
     root.querySelectorAll('[data-wfict]').forEach(b => b.onclick = () => { syncFromDom(); d.is_fictional = Number(b.dataset.wfict); renderForm(); });
     root.querySelectorAll('[data-wprio]').forEach(b => b.onclick = () => { syncFromDom(); d.wishlist_priority = Number(b.dataset.wprio); renderForm(); });
@@ -2808,6 +2856,7 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
         discs_count: isFict ? 1 : Number(d.discs_count || 1),
         duration_minutes: isFict ? 0 : Number(d.duration_minutes || 40),
         is_sealed: d.is_sealed,
+        is_hidden: d.is_hidden ? 1 : 0,
         purchase_price: Number(d.purchase_price || 0),
         purchase_date: d.purchase_date || '',
         receive_date: d.receive_date || '',
