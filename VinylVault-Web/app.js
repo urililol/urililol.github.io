@@ -10,8 +10,8 @@
   try { window.top.location = window.location.href; } catch (_) {}
 })();
 
-const SUPA_URL = 'https://obfmdeqbnwlwksczduod.supabase.co';
-const SUPA_KEY = 'sb_publishable_TAHMYJLlVJq1HYRh2VSNKA_cFNVCvPe';
+const SUPA_URL = 'https://xztbjoqwrbwovhnlmfxv.supabase.co';
+const SUPA_KEY = 'sb_publishable_IP9_GSTO7B8L9cNGUXexNQ_CWIl8b8v';
 
 const STATUS_LABELS = ['En colección', 'Pendiente', 'Vendido', 'Cancelado', 'Deseado', 'Desconocido'];
 const STATUS_COLORS = ['#22c55e', '#f59e0b', '#38bdf8', '#ef4444', '#a855f7', '#7c879f'];
