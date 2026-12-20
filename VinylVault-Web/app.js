@@ -977,8 +977,13 @@ function openFeedbackModal() {
 }
 
 let realtimeChannel = null;
+let realtimeHealthy = false;
+let realtimeHadDrop = false;
+let realtimeReconnTimer = null;
+let realtimeBackoffMs = 3000;
 let liveReloadTimer = null;
 let dirtyTables = new Set();
+let lastRevCheckMs = 0;
 
 function scheduleTableReload(tableName) {
   if (!state.user || state.isDemo) return;
@@ -994,32 +999,90 @@ function scheduleTableReload(tableName) {
   }, 700);
 }
 
+async function checkSyncRevAndReload(force = false) {
+  if (!state.user || !sb || state.isDemo) return;
+  if (!force && Date.now() - lastRevCheckMs < 4000) return;
+  const mr = document.getElementById('modal-root');
+  if (mr && mr.innerHTML.trim() !== '') return;
+  lastRevCheckMs = Date.now();
+  try {
+    const { data } = await sb.from('app_settings').select('val').eq('key', 'sync_rev').maybeSingle();
+    const remoteRev = data?.val || '';
+    if (remoteRev && remoteRev !== (state.settings.sync_rev || '')) {
+      await loadAllData(false);
+    }
+  } catch (_) {}
+}
+
+function scheduleRealtimeReconnect() {
+  if (!state.user || state.isDemo || realtimeReconnTimer) return;
+  const delay = realtimeBackoffMs;
+  realtimeBackoffMs = Math.min(realtimeBackoffMs * 2, 20000);
+  realtimeReconnTimer = setTimeout(() => {
+    realtimeReconnTimer = null;
+    if (state.user && !state.isDemo && !document.hidden) {
+      startRealtimeSync();
+    }
+  }, delay);
+}
+
 function startRealtimeSync() {
   if (!sb || !state.user || state.isDemo) return;
+  clearTimeout(realtimeReconnTimer);
+  realtimeReconnTimer = null;
   if (realtimeChannel) { try { sb.removeChannel(realtimeChannel); } catch {} realtimeChannel = null; }
+  realtimeHealthy = false;
   realtimeChannel = sb
-    .channel('vv-live-' + state.user.id)
+    .channel('vv-live-' + state.user.id + '-' + Date.now())
     .on('postgres_changes', { event: '*', schema: 'public' }, (payload) => {
       const tbl = payload?.table || '';
       if (tbl === 'app_settings' && payload?.new?.key === 'sync_rev') return;
       scheduleTableReload(tbl);
     })
-    .subscribe();
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        realtimeHealthy = true;
+        realtimeBackoffMs = 3000;
+        if (realtimeHadDrop) {
+          realtimeHadDrop = false;
+          checkSyncRevAndReload(true);
+        }
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        realtimeHealthy = false;
+        realtimeHadDrop = true;
+        scheduleRealtimeReconnect();
+      }
+    });
 }
 
-// Al volver a la pestaña, comprobar solo sync_rev (~50 bytes) antes de recargar
-document.addEventListener('visibilitychange', async () => {
+function ensureRealtimeAlive() {
   if (document.hidden || !state.user || !sb || state.isDemo) return;
-  const mr = document.getElementById('modal-root');
-  if (mr && mr.innerHTML.trim() !== '') return;
-  try {
-    const { data } = await sb.from('app_settings').select('val').eq('key', 'sync_rev').maybeSingle();
-    const remoteRev = data?.val || '';
-    if (remoteRev && remoteRev !== (state.settings.sync_rev || '')) {
-      loadAllData(false);
-    }
-  } catch (_) {}
+  const chState = realtimeChannel?.state;
+  if (!realtimeHealthy || (chState !== 'joined' && chState !== 'joining')) {
+    realtimeHadDrop = true;
+    realtimeBackoffMs = 3000;
+    startRealtimeSync();
+  }
+  checkSyncRevAndReload(false);
+}
+
+// Al volver a la pestaña, recuperar foco o recuperar red: revivir Realtime si cayó y comprobar sync_rev (~50 bytes)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureRealtimeAlive(); });
+window.addEventListener('focus', () => ensureRealtimeAlive());
+window.addEventListener('online', () => {
+  if (!state.user || state.isDemo) return;
+  realtimeHadDrop = true;
+  realtimeBackoffMs = 2000;
+  startRealtimeSync();
+  checkSyncRevAndReload(true);
 });
+
+// Respaldo ultraligero cada 30s SOLO si el WebSocket está caído (0 peticiones mientras Realtime está sano)
+setInterval(() => {
+  if (!document.hidden && state.user && !state.isDemo && !realtimeHealthy) {
+    ensureRealtimeAlive();
+  }
+}, 30000);
 
 async function onSignedIn(user) {
   state.user = user;
