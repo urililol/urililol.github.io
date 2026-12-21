@@ -1,6 +1,6 @@
 ﻿{
-    "app_version":  "3.6.2",
+    "app_version":  "3.6.3",
     "installer":  "VinylVault_Setup.exe",
-    "sha256":  "f6b70820a51ec0984dd07c89f5c8bdb2d55bbf745414459c1325022727f7dc59",
-    "updated_at":  "2026-12-20"
+    "sha256":  "86cf267ba3e93812dad93f8aec20795e81434ba8b2cf2458f63bfb81b125d86b",
+    "updated_at":  "2026-12-21"
 }
