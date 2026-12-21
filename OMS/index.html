@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador de Mecánica Orbital — Mission Control 3D</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Three.js r128 + OrbitControls (UMD para compatibilidad directa con file://) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <!-- Splash Screen animado -->
+  <div id="splash-screen" class="splash-screen">
+    <div class="splash-orbit-ring ring-1"></div>
+    <div class="splash-orbit-ring ring-2"></div>
+    <div class="splash-orbit-ring ring-3"></div>
+    <div class="splash-content">
+      <div class="splash-badge">ASTRODYNAMICS ENGINE v2.0</div>
+      <h1 class="splash-title">Simulador de<br /><span>Mecánica Orbital</span></h1>
+      <p class="splash-subtitle">Inicializando efemérides, integrador RK4 (J₂) y motor WebGL 3D...</p>
+      <div class="splash-loader">
+        <div id="splash-bar" class="splash-bar"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Canvas 3D Principal -->
+  <div id="canvas-container" class="canvas-container"></div>
+
+  <!-- Etiquetas proyectadas en 3D (Apogeo / Perigeo / Satélites) -->
+  <div id="labels-layer" class="labels-layer"></div>
+
+  <!-- Barra Superior (Mission Control Top Bar) -->
+  <header class="top-bar glass-panel">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div class="brand-text">
+        <span class="brand-title">ORBITAL<span class="accent">SIM</span> 3D</span>
+        <span class="brand-sub">Mission Control</span>
+      </div>
+    </div>
+
+    <div class="top-divider"></div>
+
+    <div class="mission-clock">
+      <span class="clock-label">T+ MET</span>
+      <span id="mission-time" class="clock-value tabular">00d 00:00:00</span>
+    </div>
+
+    <div class="top-divider"></div>
+
+    <div class="playback-controls">
+      <button id="btn-play" class="btn btn-primary btn-icon" title="Reproducir / Pausar (Espacio)">
+        <span id="play-icon">❚❚</span>
+      </button>
+      <button id="btn-reset" class="btn btn-ghost btn-icon" title="Reiniciar simulación">
+        ↺
+      </button>
+      <div class="warp-group" role="group" aria-label="Velocidad temporal">
+        <span class="group-label">WARP</span>
+        <button class="btn-chip" data-warp="1">1x</button>
+        <button class="btn-chip" data-warp="10">10x</button>
+        <button class="btn-chip active" data-warp="100">100x</button>
+        <button class="btn-chip" data-warp="500">500x</button>
+        <button class="btn-chip" data-warp="2000">2000x</button>
+        <button class="btn-chip" data-warp="5000">5000x</button>
+        <button class="btn-chip" data-warp="20000">20000x</button>
+      </div>
+    </div>
+
+    <div class="top-divider"></div>
+
+    <div class="camera-controls">
+      <span class="group-label">CÁMARA</span>
+      <button id="cam-planet" class="btn-chip active">Planeta</button>
+      <button id="cam-sat" class="btn-chip">Satélite</button>
+      <button id="cam-moon" class="btn-chip" style="display:none;">Luna</button>
+    </div>
+
+    <div class="top-divider"></div>
+
+    <div class="helper-toggles">
+      <button id="toggle-axes" class="btn-chip active" title="Mostrar ejes ECI (X, Y, Z)">ECI</button>
+      <button id="toggle-grid" class="btn-chip active" title="Mostrar plano ecuatorial">Ecuador</button>
+      <button id="toggle-vel" class="btn-chip active" title="Mostrar vector velocidad">Vel</button>
+      <button id="toggle-markers" class="btn-chip active" title="Mostrar marcadores Apogeo / Perigeo">Ap/Pe</button>
+    </div>
+  </header>
+
+  <!-- Panel Izquierdo: Controles -->
+  <aside id="left-panel" class="side-panel left-panel glass-panel">
+    <div class="panel-tabs">
+      <button class="tab-btn active" data-tab="tab-elements">Elementos</button>
+      <button class="tab-btn" data-tab="tab-maneuvers">Maniobras</button>
+      <button class="tab-btn" data-tab="tab-missions">Misiones</button>
+      <button class="tab-btn" data-tab="tab-physics">Física</button>
+    </div>
+
+    <!-- TAB 1: Elementos Orbitales -->
+    <div id="tab-elements" class="tab-content active">
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Cuerpo Central</span>
+          <span id="body-info-badge" class="badge-mini">μ = 3.986e5 km³/s²</span>
+        </div>
+        <select id="select-body" class="select-input">
+          <option value="earth" selected>Tierra (Earth)</option>
+          <option value="moon">Luna (Moon)</option>
+          <option value="mars">Marte (Mars)</option>
+          <option value="jupiter">Júpiter (Jupiter)</option>
+          <option value="sun">Sol (Sun)</option>
+        </select>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Satélites Activos</span>
+          <button id="btn-add-sat" class="btn-mini btn-accent">+ Añadir</button>
+        </div>
+        <div id="sat-list" class="sat-list"></div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header"><span>Órbitas Predefinidas</span></div>
+        <div id="preset-buttons" class="preset-grid"></div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Elementos Keplerianos Clásicos</span>
+          <span class="badge-mini">Osculadores</span>
+        </div>
+
+        <div class="control-row">
+          <div class="control-label">
+            <label for="input-a">Semieje mayor <em>a</em></label>
+            <div class="num-unit">
+              <input id="num-a" type="number" class="num-input tabular" step="10" />
+              <span class="unit">km</span>
+            </div>
+          </div>
+          <input id="input-a" type="range" class="slider" />
+          <div class="control-hint">Altitud media: <span id="hint-alt" class="tabular accent">408 km</span></div>
+        </div>
+
+        <div class="control-row">
+          <div class="control-label">
+            <label for="input-e">Excentricidad <em>e</em></label>
+            <div class="num-unit">
+              <input id="num-e" type="number" class="num-input tabular" min="0" max="0.92" step="0.001" />
+            </div>
+          </div>
+          <input id="input-e" type="range" class="slider" min="0" max="0.92" step="0.001" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-label">
+            <label for="input-i">Inclinación <em>i</em></label>
+            <div class="num-unit">
+              <input id="num-i" type="number" class="num-input tabular" min="0" max="180" step="0.1" />
+              <span class="unit">°</span>
+            </div>
+          </div>
+          <input id="input-i" type="range" class="slider" min="0" max="180" step="0.1" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-label">
+            <label for="input-raan">RAAN <em>Ω</em></label>
+            <div class="num-unit">
+              <input id="num-raan" type="number" class="num-input tabular" min="0" max="360" step="0.5" />
+              <span class="unit">°</span>
+            </div>
+          </div>
+          <input id="input-raan" type="range" class="slider" min="0" max="360" step="0.5" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-label">
+            <label for="input-argp">Arg. del Perigeo <em>ω</em></label>
+            <div class="num-unit">
+              <input id="num-argp" type="number" class="num-input tabular" min="0" max="360" step="0.5" />
+              <span class="unit">°</span>
+            </div>
+          </div>
+          <input id="input-argp" type="range" class="slider" min="0" max="360" step="0.5" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-label">
+            <label for="input-nu">Anomalía Verdadera <em>ν</em></label>
+            <div class="num-unit">
+              <input id="num-nu" type="number" class="num-input tabular" min="0" max="360" step="0.5" />
+              <span class="unit">°</span>
+            </div>
+          </div>
+          <input id="input-nu" type="range" class="slider" min="0" max="360" step="0.5" />
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 2: Maniobras Orbitales -->
+    <div id="tab-maneuvers" class="tab-content">
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Encendido Impulsivo (Δv)</span>
+          <span class="badge-mini badge-amber">RTN / VNB</span>
+        </div>
+
+        <div class="control-row">
+          <div class="control-label">
+            <label for="input-dv">Magnitud de impulso Δv</label>
+            <div class="num-unit">
+              <input id="num-dv" type="number" class="num-input tabular" min="1" max="5000" step="10" value="200" />
+              <span class="unit">m/s</span>
+            </div>
+          </div>
+          <input id="input-dv" type="range" class="slider slider-amber" min="10" max="2500" step="10" value="200" />
+        </div>
+
+        <div class="burn-grid">
+          <button class="burn-btn burn-pro" data-burn="prograde">
+            <span class="burn-arrow">▲</span>
+            <span>Progrado</span>
+          </button>
+          <button class="burn-btn burn-retro" data-burn="retrograde">
+            <span class="burn-arrow">▼</span>
+            <span>Retrógrado</span>
+          </button>
+          <button class="burn-btn burn-norm" data-burn="normal">
+            <span class="burn-arrow">◆</span>
+            <span>Normal</span>
+          </button>
+          <button class="burn-btn burn-norm" data-burn="antinormal">
+            <span class="burn-arrow">◇</span>
+            <span>Anti-Normal</span>
+          </button>
+          <button class="burn-btn burn-rad" data-burn="radialout">
+            <span class="burn-arrow">↗</span>
+            <span>Radial Out</span>
+          </button>
+          <button class="burn-btn burn-rad" data-burn="radialin">
+            <span class="burn-arrow">↙</span>
+            <span>Radial In</span>
+          </button>
+        </div>
+        <div id="burn-feedback" class="burn-feedback"></div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Transferencia de Hohmann</span>
+          <span class="badge-mini">Bi-impulsiva</span>
+        </div>
+        <p class="section-desc">
+          Calcula la transferencia elíptica óptima entre la órbita circular actual y una altitud objetivo.
+        </p>
+
+        <div class="control-row">
+          <div class="control-label">
+            <label for="input-hohmann-alt">Altitud destino</label>
+            <div class="num-unit">
+              <input id="input-hohmann-alt" type="number" class="num-input tabular" min="150" max="500000" step="100" value="35786" />
+              <span class="unit">km</span>
+            </div>
+          </div>
+          <input id="slider-hohmann-alt" type="range" class="slider" min="200" max="50000" step="100" value="35786" />
+        </div>
+
+        <div class="hohmann-results">
+          <div class="h-row">
+            <span>Δv₁ (Inyección)</span>
+            <span id="hohmann-dv1" class="tabular accent">—</span>
+          </div>
+          <div class="h-row">
+            <span>Δv₂ (Circularización)</span>
+            <span id="hohmann-dv2" class="tabular accent">—</span>
+          </div>
+          <div class="h-row h-total">
+            <span>Δv Total</span>
+            <span id="hohmann-dvt" class="tabular amber">—</span>
+          </div>
+          <div class="h-row">
+            <span>Tiempo de transferencia</span>
+            <span id="hohmann-time" class="tabular">—</span>
+          </div>
+        </div>
+
+        <div class="hohmann-actions">
+          <button id="btn-hohmann-preview" class="btn btn-ghost">Previsualizar</button>
+          <button id="btn-hohmann-exec" class="btn btn-amber">Ejecutar Δv₁</button>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header"><span>Registro de Maniobras</span></div>
+        <div id="maneuver-log" class="maneuver-log">
+          <div class="log-empty">Sin maniobras ejecutadas todavía.</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 3: Misiones KSP -->
+    <div id="tab-missions" class="tab-content">
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Misión Preprogramada</span>
+          <span class="badge-mini badge-amber">3-Cuerpos</span>
+        </div>
+        <p class="section-desc">
+          Simulación Tierra–Luna estilo KSP con esfera de influencia (SOI), predicción de trayectoria y aterrizaje propulsado automático.
+        </p>
+        <button id="btn-mission-apollo" class="btn btn-amber" style="width:100%; margin-bottom:6px;">
+          🚀 Apolo: Tierra → Luna (Aterrizaje)
+        </button>
+        <button id="btn-mission-exit" class="btn btn-ghost" style="width:100%; display:none;">
+          Desactivar Modo Luna
+        </button>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Estado de Misión</span>
+          <span id="mission-soi-badge" class="badge-mini">TIERRA</span>
+        </div>
+        <div id="mission-status-box" class="mission-status-box tabular">
+          Modo estándar activo. Pulsa <strong>Apolo</strong> para activar la Luna y la secuencia de aterrizaje.
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Secuencia de Encendidos</span>
+          <span id="mission-step-count" class="badge-mini">0 pasos</span>
+        </div>
+        <div id="mission-steps-list" class="mission-steps-list">
+          <div class="log-empty">No hay encendidos programados.</div>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header"><span>Añadir Encendido Personalizado</span></div>
+        <div class="mission-form">
+          <input id="step-name" type="text" class="text-input" placeholder="Nombre (ej. Ajuste Orbital)" />
+          <div class="form-row-2">
+            <select id="step-trigger" class="select-input">
+              <option value="time">Tiempo T+ (s)</option>
+              <option value="ap">En Apogeo</option>
+              <option value="pe">En Perigeo</option>
+              <option value="lunar_pe">Periápside Lunar</option>
+              <option value="lunar_land">Aterrizaje Lunar</option>
+            </select>
+            <input id="step-trigger-val" type="number" class="num-input tabular" value="300" min="0" step="10" style="width:100%;" title="Valor del disparador (segundos)" />
+          </div>
+          <div class="form-row-2">
+            <select id="step-dir" class="select-input">
+              <option value="prograde">Progrado</option>
+              <option value="retrograde">Retrógrado</option>
+              <option value="normal">Normal</option>
+              <option value="antinormal">Anti-Normal</option>
+              <option value="radialout">Radial Out</option>
+              <option value="radialin">Radial In</option>
+            </select>
+            <div class="num-unit" style="justify-content:flex-end;">
+              <input id="step-dv" type="number" class="num-input tabular" value="250" min="0" max="6000" step="10" style="width:100%;" />
+              <span class="unit">m/s</span>
+            </div>
+          </div>
+          <button id="btn-add-step" class="btn btn-primary" style="width:100%;">+ Añadir a Secuencia</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 4: Física y Opciones -->
+    <div id="tab-physics" class="tab-content">
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Modelo de Propagación</span>
+          <span class="badge-mini">Numérico</span>
+        </div>
+
+        <label class="toggle-card">
+          <input type="radio" name="prop-mode" value="kepler" />
+          <div class="toggle-card-body">
+            <strong>Ideal 2-Cuerpos (Kepleriano)</strong>
+            <span>Solución analítica exacta sin perturbaciones.</span>
+          </div>
+        </label>
+
+        <label class="toggle-card">
+          <input type="radio" name="prop-mode" value="rk4" checked />
+          <div class="toggle-card-body">
+            <strong>Integrador RK4 Perturbado</strong>
+            <span>Runge-Kutta de 4.º orden con fuerzas no centrales.</span>
+          </div>
+        </label>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header"><span>Perturbaciones Orbitales</span></div>
+
+        <label class="switch-row">
+          <div>
+            <strong>Achatamiento J₂</strong>
+            <span>Precesión nodal (Ω) y rotación del ápside (ω)</span>
+          </div>
+          <input id="opt-j2" type="checkbox" class="switch-input" checked />
+          <span class="switch-ui"></span>
+        </label>
+
+        <label class="switch-row">
+          <div>
+            <strong>Arrastre Atmosférico</strong>
+            <span>Decaimiento exponencial en órbitas bajas</span>
+          </div>
+          <input id="opt-drag" type="checkbox" class="switch-input" />
+          <span class="switch-ui"></span>
+        </label>
+
+        <div class="control-row" style="margin-top: 8px;">
+          <div class="control-label">
+            <label for="input-j2-scale">Amplificación visual J₂</label>
+            <span id="label-j2-scale" class="tabular accent">1x</span>
+          </div>
+          <input id="input-j2-scale" type="range" class="slider" min="1" max="50" step="1" value="1" />
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header"><span>Visualización 3D</span></div>
+
+        <label class="switch-row">
+          <div>
+            <strong>Estela de Trayectoria</strong>
+            <span>Muestra la ruta recorrida reciente</span>
+          </div>
+          <input id="opt-trail" type="checkbox" class="switch-input" checked />
+          <span class="switch-ui"></span>
+        </label>
+
+        <label class="switch-row">
+          <div>
+            <strong>Rotación Planetaria</strong>
+            <span>Giro sideral del cuerpo central</span>
+          </div>
+          <input id="opt-rot" type="checkbox" class="switch-input" checked />
+          <span class="switch-ui"></span>
+        </label>
+
+        <label class="switch-row">
+          <div>
+            <strong>Nubes y Atmósfera</strong>
+            <span>Capa atmosférica Fresnel y nubosidad</span>
+          </div>
+          <input id="opt-atmo" type="checkbox" class="switch-input" checked />
+          <span class="switch-ui"></span>
+        </label>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header"><span>Constantes del Cuerpo</span></div>
+        <div id="body-constants" class="constants-box tabular"></div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Panel Derecho: Telemetría y Vistas 2D -->
+  <aside id="right-panel" class="side-panel right-panel glass-panel">
+    <section class="panel-section">
+      <div class="section-header">
+        <span>Telemetría en Vivo</span>
+        <span id="active-sat-badge" class="badge-mini">ISS</span>
+      </div>
+      <div id="orbit-status" class="status-banner status-ok">ÓRBITA ESTABLE · ELÍPTICA</div>
+
+      <div class="telemetry-grid">
+        <div class="tele-card">
+          <span class="tele-label">Altitud <em>h</em></span>
+          <span id="tele-alt" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Velocidad <em>v</em></span>
+          <span id="tele-vel" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Periodo <em>T</em></span>
+          <span id="tele-period" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Excentricidad <em>e</em></span>
+          <span id="tele-ecc" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Apogeo <em>hₐ</em></span>
+          <span id="tele-ap" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Perigeo <em>hₚ</em></span>
+          <span id="tele-pe" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Energía esp. <em>ε</em></span>
+          <span id="tele-energy" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Mom. angular <em>|h|</em></span>
+          <span id="tele-angmom" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Latitud <em>φ</em></span>
+          <span id="tele-lat" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Longitud <em>λ</em></span>
+          <span id="tele-lon" class="tele-val tabular">—</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <div class="section-header">
+        <span>Traza Terrestre (2D)</span>
+        <span class="badge-mini">Equirectangular</span>
+      </div>
+      <div class="canvas-box">
+        <canvas id="groundtrack-canvas" width="320" height="160"></canvas>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <div class="section-header">
+        <span>Perfil Altitud / Velocidad</span>
+        <div class="chart-legend">
+          <span class="leg-alt">● h (km)</span>
+          <span class="leg-vel">● v (km/s)</span>
+        </div>
+      </div>
+      <div class="canvas-box">
+        <canvas id="chart-canvas" width="320" height="130"></canvas>
+      </div>
+    </section>
+  </aside>
+
+  <!-- Indicador inferior discreto -->
+  <div class="bottom-hint">
+    <span>Arrastrar: rotar · Rueda: zoom · Clic derecho: desplazar · Espacio: pausa/play</span>
+  </div>
+
+  <!-- Scripts de la aplicación -->
+  <script src="physics.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
