@@ -27,11 +27,24 @@ function closestPointOnSegment(ps, pd, as, ad, bs, bd) {
 }
 
 export class RiverPhysics {
-  constructor(level, spline, vehicleType = 'raft') {
+  constructor(level, spline, vehicleType = 'raft', upgrades = null) {
     this.level = level;
     this.spline = spline;
     this.vehicleType = VEHICLE_CONFIGS[vehicleType] ? vehicleType : 'raft';
-    this.config = VEHICLE_CONFIGS[this.vehicleType];
+
+    const baseConfig = VEHICLE_CONFIGS[this.vehicleType];
+    const hullLvl = clamp(upgrades?.hull || 0, 0, 5);
+    const stamLvl = clamp(upgrades?.stamina || 0, 0, 5);
+    this.upgrades = { hull: hullLvl, stamina: stamLvl };
+
+    // Clone so shared VEHICLE_CONFIGS are never mutated
+    this.config = { ...baseConfig };
+    this.config.maxHp = Math.round(baseConfig.maxHp * (1 + hullLvl * 0.12));
+    this.config.damageScale = baseConfig.damageScale * (1 - hullLvl * 0.05);
+    this.maxStamina = Math.round(100 * (1 + stamLvl * 0.12));
+    this.staminaRegenMult = 1 + stamLvl * 0.10;
+    this.staminaDrainMult = 1 - stamLvl * 0.04;
+
     this.reset();
   }
 
@@ -51,9 +64,8 @@ export class RiverPhysics {
     this.airborneVel = 0;
 
     this.maxHp = this.config.maxHp;
-    this.hp = this.maxHp;
-    this.maxStamina = 100;
-    this.stamina = 100;
+    this.hp = this.config.maxHp;
+    this.stamina = this.maxStamina;
     this.exhausted = false;
     this.boostBurstTimer = 0;
     this.boostActive = false;
@@ -74,6 +86,9 @@ export class RiverPhysics {
     this.elapsedTime = 0;
     this.timeBonus = 0;
     this.effectiveTime = 0;
+    this.finalElapsedTime = null;
+    this.finalEffectiveTime = null;
+    this.finishS = this.level?.lengthMeters || this.spline.finishS || this.spline.sMax;
 
     this.state = 'ready';
     this.events = [];
@@ -126,7 +141,45 @@ export class RiverPhysics {
     this._waveHeave = 0;
     this._wavePitchOffset = 0;
     const stepDt = clamp(dt || 0, 0, 0.05);
-    if (this.state !== 'running' || stepDt <= 0) {
+    if ((this.state !== 'running' && this.state !== 'coasting') || stepDt <= 0) {
+      return;
+    }
+
+    // Progressive Finish Coasting: lock timer, no damage, ease gently down the finish basin
+    if (this.state === 'coasting') {
+      this.boostActive = false;
+      this.boostBurstTimer = 0;
+      this.holeTrapped = false;
+      this.currentLateralPush = 0;
+      this.isTipping = false;
+
+      const sMax = this.spline.sMax || this.finishS;
+      const coastStopS = Math.max(this.finishS + 10, sMax - 18);
+      const targetVS = this.s >= sMax - 20 ? 0 : 2.2;
+      this.vS += (targetVS - this.vS) * Math.min(1, stepDt * 1.8);
+      this.vD += (0 - this.vD) * Math.min(1, stepDt * 2.5);
+
+      const nextS = clamp(this.s + this.vS * stepDt, this.finishS, coastStopS);
+      if (nextS >= coastStopS - 0.01) {
+        this.vS *= Math.exp(-3.0 * stepDt);
+      }
+      this.s = nextS;
+
+      this.d += (0 - this.d) * Math.min(1, stepDt * 2.0);
+      this.yaw += (0 - this.yaw) * Math.min(1, stepDt * 2.6);
+
+      if (this.airborneHeight > 0 || this.airborneVel > 0) {
+        this.airborneVel -= 18.5 * stepDt;
+        this.airborneHeight = Math.max(0, this.airborneHeight + this.airborneVel * stepDt);
+        if (this.airborneHeight === 0) this.airborneVel = 0;
+      }
+
+      const sample = this._syncWorldState();
+      const tangentY = sample.tangent ? sample.tangent.y : -Math.abs(sample.slope || 0);
+      this.pitch += (tangentY * 0.5 - this.pitch) * Math.min(1, stepDt * 5);
+      this.roll += (0 - this.roll) * Math.min(1, stepDt * 5);
+      this.speed = Math.hypot(this.vS, this.vD);
+      this.lateralSpeed = this.vD;
       return;
     }
 
@@ -198,7 +251,7 @@ export class RiverPhysics {
 
     if (!performingEskimoRoll && !this.exhausted && boostPressedEdge && this.stamina > 2) {
       this.boostBurstTimer = 0.38;
-      this.stamina = Math.max(0, this.stamina - 9);
+      this.stamina = Math.max(0, this.stamina - 9 * this.staminaDrainMult);
       this.events.push('boost');
     }
 
@@ -217,7 +270,7 @@ export class RiverPhysics {
 
     let drainingEnergy = false;
     if (boostActive) {
-      this.stamina = Math.max(0, this.stamina - 30 * stepDt);
+      this.stamina = Math.max(0, this.stamina - 30 * this.staminaDrainMult * stepDt);
       drainingEnergy = true;
     } else {
       let drainRate = 0;
@@ -226,11 +279,11 @@ export class RiverPhysics {
       if (input.forward || input.backward) drainRate += 4.2;
 
       if (drainRate > 0) {
-        this.stamina = Math.max(0, this.stamina - drainRate * stepDt);
+        this.stamina = Math.max(0, this.stamina - drainRate * this.staminaDrainMult * stepDt);
         drainingEnergy = true;
       } else if (!input.boost && (!input.special || (!hydroDive && !kayakEdging))) {
         const regenRate = turnInput !== 0 ? 15 : 24;
-        this.stamina = Math.min(this.maxStamina, this.stamina + regenRate * stepDt);
+        this.stamina = Math.min(this.maxStamina, this.stamina + regenRate * this.staminaRegenMult * stepDt);
       }
     }
 
@@ -736,13 +789,22 @@ export class RiverPhysics {
       this.hp = 0;
       this.state = 'wrecked';
       this.events.push('wreck');
-    } else if (this.s >= (this.level?.lengthMeters || 1000)) {
-      this.state = 'finished';
+    } else if (this.s >= this.finishS) {
+      this.finalElapsedTime = this.elapsedTime;
+      this.finalEffectiveTime = Math.max(0, this.elapsedTime - this.timeBonus);
+      this.effectiveTime = this.finalEffectiveTime;
+      this.state = 'coasting';
       this.events.push('finish');
     }
   }
 
   getState() {
+    const lockedElapsed = this.finalElapsedTime !== null ? this.finalElapsedTime : this.elapsedTime;
+    const lockedEffective =
+      this.finalEffectiveTime !== null
+        ? this.finalEffectiveTime
+        : Math.max(0, this.elapsedTime - this.timeBonus);
+
     return {
       s: this.s,
       d: this.d,
@@ -756,7 +818,7 @@ export class RiverPhysics {
       speed: this.speed,
       lateralSpeed: this.lateralSpeed,
       hp: this.hp,
-      maxHp: this.maxHp,
+      maxHp: this.config.maxHp,
       stamina: this.stamina,
       maxStamina: this.maxStamina,
       boostActive: this.boostActive,
@@ -773,9 +835,9 @@ export class RiverPhysics {
       rapidIntensity: this.rapidIntensity,
       passedGates: this.passedGates,
       impacts: this.impacts,
-      elapsedTime: this.elapsedTime,
+      elapsedTime: lockedElapsed,
       timeBonus: this.timeBonus,
-      effectiveTime: this.effectiveTime,
+      effectiveTime: lockedEffective,
       state: this.state,
       events: this.events,
     };

@@ -13,6 +13,16 @@ function lerp(a, b, t) {
     return a + (b - a) * t;
 }
 
+function smoothstep(edge0, edge1, x) {
+    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+}
+
+const BASIN_STATION_COUNT = 12;
+const BASIN_STEP_METERS = 15;
+const BASIN_SLOPE_FLATTEN_METERS = 45;
+const BASIN_MIN_BASE_SPEED = 2.4;
+
 /**
  * Spatial river centerline representation providing arc-length sampling,
  * world-to-river coordinate projection, and terrain elevation lookup.
@@ -45,17 +55,145 @@ export class RiverSpline {
 
         this.rapidZones = Array.isArray(level?.rapidZones) ? level.rapidZones : [];
         this.terrainOffsets = Array.isArray(level?.terrainOffsets)
-            ? level.terrainOffsets
+            ? level.terrainOffsets.slice()
             : [-200, -120, -65, -32, -16, 16, 32, 65, 120, 200];
-        this.terrainHeights = Array.isArray(level?.terrainHeights) ? level.terrainHeights : [];
+        this.terrainHeights = Array.isArray(level?.terrainHeights)
+            ? level.terrainHeights.map((row) => (Array.isArray(row) ? row.slice() : []))
+            : [];
 
         const n = this.stations.length;
         this.sMin = n > 0 ? this.stations[0].s : 0;
         this.sMax = n > 0 ? this.stations[n - 1].s : 0;
+        this.finishS = this.sMax;
+
+        this._appendFinishBasin();
 
         this._precomputeFrames();
         this._precomputeRapids();
         this._buildSpatialGrid();
+    }
+
+    _appendFinishBasin() {
+        const n = this.stations.length;
+        if (n < 2) return;
+
+        const prev = this.stations[n - 2];
+        const last = this.stations[n - 1];
+
+        let dirX = last.x - prev.x;
+        let dirZ = last.z - prev.z;
+        const dirLen = Math.hypot(dirX, dirZ);
+        if (dirLen < 1e-6) {
+            dirX = 0;
+            dirZ = -1;
+        } else {
+            dirX /= dirLen;
+            dirZ /= dirLen;
+        }
+
+        const dsPrev = Math.max(0.5, last.s - prev.s);
+        const rawDropSlope = (prev.y - last.y) / dsPrev;
+        const startSlope = Number.isFinite(rawDropSlope) && rawDropSlope >= 0
+            ? clamp(rawDropSlope, 0, 0.25)
+            : clamp(Number.isFinite(last.slope) ? last.slope : 0, 0, 0.25);
+
+        const lastWidth = Number.isFinite(last.width) ? last.width : 18;
+        const targetWidth = Math.min(58, Math.max(lastWidth * 2.15, lastWidth + 14));
+        const lastBaseSpeed = Number.isFinite(last.baseSpeed) ? last.baseSpeed : 5;
+
+        const dLatPerMeter = (Number.isFinite(last.lat) && Number.isFinite(prev.lat))
+            ? (last.lat - prev.lat) / dsPrev
+            : 0;
+        const dLonPerMeter = (Number.isFinite(last.lon) && Number.isFinite(prev.lon))
+            ? (last.lon - prev.lon) / dsPrev
+            : 0;
+
+        const hasTerrain = this.terrainHeights.length > 0;
+        const baseTerrainRow = hasTerrain
+            ? (this.terrainHeights[this.terrainHeights.length - 1] || []).slice()
+            : null;
+        const offsets = this.terrainOffsets;
+        const maxAbsOff = offsets.reduce((m, o) => Math.max(m, Math.abs(o)), 1);
+
+        let curX = last.x;
+        let curY = last.y;
+        let curZ = last.z;
+        let curS = last.s;
+
+        for (let idx = 0; idx < BASIN_STATION_COUNT; idx++) {
+            const stepNum = idx + 1;
+            const u = stepNum / BASIN_STATION_COUNT;
+            const distPastFinish = stepNum * BASIN_STEP_METERS;
+            const midDist = distPastFinish - BASIN_STEP_METERS * 0.5;
+
+            const slopeFade = smoothstep(0, 1, clamp(midDist / BASIN_SLOPE_FLATTEN_METERS, 0, 1));
+            const localSlope = startSlope * (1 - slopeFade);
+            const dropY = localSlope * BASIN_STEP_METERS;
+
+            curX += dirX * BASIN_STEP_METERS;
+            curZ += dirZ * BASIN_STEP_METERS;
+            curY -= dropY;
+            curS += BASIN_STEP_METERS;
+
+            const widenT = smoothstep(0, 1, u);
+            const width = lerp(lastWidth, targetWidth, widenT);
+            const baseSpeed = lerp(lastBaseSpeed, BASIN_MIN_BASE_SPEED, widenT);
+
+            this.stations.push({
+                s: curS,
+                x: curX,
+                y: curY,
+                z: curZ,
+                width,
+                slope: distPastFinish >= BASIN_SLOPE_FLATTEN_METERS ? 0 : localSlope,
+                baseSpeed,
+                lat: (last.lat ?? 0) + dLatPerMeter * distPastFinish,
+                lon: (last.lon ?? 0) + dLonPerMeter * distPastFinish,
+                pos: new THREE.Vector3(curX, curY, curZ),
+                tangent: new THREE.Vector3(dirX, 0, dirZ),
+                right: new THREE.Vector3(1, 0, 0),
+                up: new THREE.Vector3(0, 1, 0),
+                curvature: 0,
+                rapidIntensity: 0,
+                rapidName: ''
+            });
+
+            if (hasTerrain && baseTerrainRow) {
+                const halfW = width * 0.5;
+                const row = new Array(offsets.length);
+                const isClosing = idx >= BASIN_STATION_COUNT - 3;
+                const closeT = isClosing ? (idx - (BASIN_STATION_COUNT - 3)) / 2 : 0; // 0, 0.5, 1 for idx 9..11
+                const ridgeLift = isClosing ? lerp(12, 38, closeT) : 0;
+
+                for (let j = 0; j < offsets.length; j++) {
+                    const absOff = Math.abs(offsets[j]);
+                    const baseH = Number.isFinite(baseTerrainRow[j]) ? baseTerrainRow[j] : 0;
+
+                    // Widen shoreline margin cleanly as the deceleration basin expands
+                    let h = baseH;
+                    if (absOff <= halfW + 4.5) {
+                        h = lerp(baseH, Math.min(baseH, 0.8), widenT);
+                    } else if (absOff <= halfW + 18) {
+                        const marginFrac = clamp((absOff - (halfW + 4.5)) / 13.5, 0, 1);
+                        const softBank = lerp(1.0, Math.min(baseH, 6.0), marginFrac);
+                        h = lerp(baseH, softBank, widenT * 0.65);
+                    }
+
+                    // Raise outer & closing terrain over the last 3 stations (idx = 9..11)
+                    if (isClosing) {
+                        const outerNorm = clamp((absOff - halfW) / Math.max(1, maxAbsOff - halfW), 0, 1);
+                        const bowlWeight = 0.28 + 0.72 * Math.pow(outerNorm, 0.75);
+                        h = Math.max(h, 0) + ridgeLift * bowlWeight;
+                    }
+
+                    row[j] = h;
+                }
+
+                this.terrainHeights.push(row);
+            }
+        }
+
+        this.sMax = this.stations[this.stations.length - 1].s;
     }
 
     _precomputeFrames() {
@@ -114,6 +252,9 @@ export class RiverSpline {
     }
 
     _evalRapidAtS(s) {
+        if (Number.isFinite(this.finishS) && s >= this.finishS) {
+            return { intensity: 0, name: '' };
+        }
         let bestIntensity = 0;
         let bestName = '';
         const fade = 6.0;

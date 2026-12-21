@@ -1,5 +1,6 @@
 import { LEVELS_MANIFEST } from '../data/levels-manifest.js';
 import { VEHICLE_CONFIGS } from '../vehicles/VehicleConfigs.js';
+import { awardFinishCoins, getCoins } from '../data/SaveSystem.js';
 import {
   MEDAL_META,
   VEHICLE_UI_META,
@@ -33,6 +34,7 @@ export class GameHUD {
       onRestart,
       onReturnToMap,
       onNextLevel,
+      onOpenGarage,
       isMuted = () => false,
     } = {}
   ) {
@@ -43,6 +45,7 @@ export class GameHUD {
     this.onRestart = onRestart;
     this.onReturnToMap = onReturnToMap;
     this.onNextLevel = onNextLevel;
+    this.onOpenGarage = onOpenGarage;
     this.isMuted = isMuted;
 
     this.level = null;
@@ -324,7 +327,7 @@ export class GameHUD {
   }
 
   showCountdown(text, subtext = 'Prepárate en la salida') {
-    this.els.countdownOverlay.classList.remove('hidden');
+    this.els.countdownOverlay.classList.remove('hidden', 'finish-celebrate');
     this.els.countdownText.textContent = text;
     this.els.countdownSub.textContent = subtext;
     // Restart animation cleanly
@@ -335,6 +338,29 @@ export class GameHUD {
 
   hideCountdown() {
     this.els.countdownOverlay.classList.add('hidden');
+    this.els.countdownOverlay.classList.remove('finish-celebrate');
+  }
+
+  showFinishBanner(text = '🏁 ¡META ALCANZADA!', subtext = 'Deslizando hacia el remanso...') {
+    this.els.countdownOverlay.classList.remove('hidden');
+    this.els.countdownOverlay.classList.add('finish-celebrate');
+    this.els.countdownText.textContent = text;
+    this.els.countdownSub.textContent = subtext;
+    this.els.countdownText.style.animation = 'none';
+    void this.els.countdownText.offsetWidth;
+    this.els.countdownText.style.animation = '';
+  }
+
+  hideFinishBanner() {
+    this.els.countdownOverlay.classList.add('hidden');
+    this.els.countdownOverlay.classList.remove('finish-celebrate');
+  }
+
+  refreshRewardBalance() {
+    const el = this.els.modalCard?.querySelector('#modal-total-coins');
+    if (el) {
+      el.textContent = getCoins().toLocaleString('es-ES');
+    }
   }
 
   showPauseModal() {
@@ -366,21 +392,31 @@ export class GameHUD {
     });
   }
 
-  showVictoryModal(simState) {
+  showVictoryModal(simState, rewardInfo = null) {
     if (!this.level) return;
 
     const rawTime = simState.elapsedTime || 0;
     const bonus = simState.timeBonus || 0;
     const effectiveTime = Math.max(0, simState.effectiveTime ?? rawTime - bonus);
-    const medalId = determineMedal(effectiveTime, this.level.parTimes);
+    const medalId = rewardInfo?.medalId ?? determineMedal(effectiveTime, this.level.parTimes);
     const medal = medalId ? MEDAL_META[medalId] : null;
 
-    let isNewPb = false;
-    if (!this.resultSavedForRun) {
+    let resolvedReward = rewardInfo;
+    if (resolvedReward) {
       this.resultSavedForRun = true;
-      const saved = saveLevelProgress(this.level.id, effectiveTime, medalId);
-      isNewPb = saved.isNewPb;
+    } else if (!this.resultSavedForRun) {
+      this.resultSavedForRun = true;
+      resolvedReward =
+        typeof awardFinishCoins === 'function'
+          ? awardFinishCoins(this.level, effectiveTime, medalId)
+          : saveLevelProgress(this.level.id, effectiveTime, medalId);
     }
+
+    const isNewPb = Boolean(resolvedReward?.isNewPb);
+    const coinsEarned = Number(resolvedReward?.coinsEarned ?? 0);
+    const totalCoins = Number(resolvedReward?.totalCoins ?? getCoins());
+    const isNewTier = Boolean(resolvedReward?.isNewTier);
+    const rewardLabel = isNewTier ? '¡Nuevo rango!' : 'Bonus de repetición';
 
     const hasNext = this.level.id < LEVELS_MANIFEST.length;
     const pt = normalizeParTimes(this.level.parTimes);
@@ -398,6 +434,14 @@ export class GameHUD {
           ${medal ? `Medalla de ${medal.label}` : `Completado (Bronce < ${formatTime(pt.bronze)})`}
         </div>
         ${isNewPb ? '<span class="pb-banner">★ ¡NUEVO RÉCORD PERSONAL! ★</span>' : ''}
+      </div>
+
+      <div class="reward-banner ${isNewTier ? 'is-new-tier' : ''}">
+        <div class="reward-main">
+          <span class="reward-coins-earned">+🪙 ${coinsEarned.toLocaleString('es-ES')}</span>
+          <span class="reward-tag">${rewardLabel}</span>
+        </div>
+        <div class="reward-total">Total: 🪙 <span id="modal-total-coins">${totalCoins.toLocaleString('es-ES')}</span></div>
       </div>
 
       <div class="modal-stats">
@@ -421,6 +465,7 @@ export class GameHUD {
 
       <div class="modal-actions">
         <button class="btn" id="modal-retry-btn">Reintentar (R)</button>
+        <button class="btn btn-garage-modal" id="modal-garage-btn">🛠️ Garaje</button>
         ${hasNext ? '<button class="btn btn-primary" id="modal-next-btn">Siguiente Nivel ▶</button>' : ''}
         <button class="btn" id="modal-map-btn">Mapa (M)</button>
       </div>
@@ -430,6 +475,11 @@ export class GameHUD {
       e.currentTarget?.blur?.();
       document.activeElement?.blur?.();
       this.onRestart?.();
+    });
+    this.els.modalCard.querySelector('#modal-garage-btn')?.addEventListener('click', (e) => {
+      e.currentTarget?.blur?.();
+      document.activeElement?.blur?.();
+      this.onOpenGarage?.(this.level?.vehicle || 'raft');
     });
     this.els.modalCard.querySelector('#modal-next-btn')?.addEventListener('click', (e) => {
       e.currentTarget?.blur?.();

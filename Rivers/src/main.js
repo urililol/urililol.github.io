@@ -11,8 +11,16 @@ import { VEHICLE_CONFIGS } from './vehicles/VehicleConfigs.js';
 import { createVehicleMesh } from './vehicles/VehicleModels.js';
 import { RiverPhysics } from './physics/RiverPhysics.js';
 import { AudioEngine } from './audio/AudioEngine.js';
-import { CatalunyaMap } from './ui/CatalunyaMap.js';
+import { CatalunyaMap, determineMedal } from './ui/CatalunyaMap.js';
 import { GameHUD } from './ui/GameHUD.js';
+import { GarageModal } from './ui/GarageModal.js';
+import {
+  awardFinishCoins,
+  getEquippedSkin,
+  getVehicleUpgrades,
+  getSettings,
+  saveSettings,
+} from './data/SaveSystem.js';
 
 const CAMERA_MODES = ['chase', 'action', 'aerial'];
 
@@ -76,8 +84,16 @@ class AiguesBravesApp {
 
     this.audio = new AudioEngine();
 
-    this.appMode = 'map'; // 'map' | 'loading' | 'countdown' | 'running' | 'paused' | 'ended'
-    this.cameraModeIdx = 0;
+    const savedSettings = getSettings() || {};
+    this.appMode = 'map'; // 'map' | 'loading' | 'countdown' | 'running' | 'finishing' | 'paused' | 'ended'
+    this.cameraModeIdx = clamp(
+      Number.isInteger(savedSettings.cameraModeIdx) ? savedSettings.cameraModeIdx : 0,
+      0,
+      CAMERA_MODES.length - 1
+    );
+    if (savedSettings.muted) {
+      this.audio.setMuted(true);
+    }
 
     this.currentLevel = null;
     this.spline = null;
@@ -94,6 +110,9 @@ class AiguesBravesApp {
     this.countdownTimer = 0;
     this.lastCountdownStep = null;
     this._countdownHideTimeout = null;
+    this.finishCoastTimer = 0;
+    this.pendingReward = null;
+    this._gearDirty = false;
     this.elapsedAnim = 0;
     this.cameraShake = 0;
     this.vignetteTimer = 0;
@@ -115,6 +134,7 @@ class AiguesBravesApp {
     this.mapUI = new CatalunyaMap(this.mapContainer, {
       onLaunchLevel: (id) => this.startLevel(id),
       onToggleMute: () => this.toggleMute(),
+      onOpenGarage: (vehicle) => this.openGarage(vehicle),
       isMuted: () => this.audio.isMuted(),
     });
 
@@ -125,7 +145,18 @@ class AiguesBravesApp {
       onRestart: () => this.restartCurrentLevel(),
       onReturnToMap: () => this.returnToMap(),
       onNextLevel: (nextId) => this.startLevel(nextId),
+      onOpenGarage: (vehicle) => this.openGarage(vehicle),
       isMuted: () => this.audio.isMuted(),
+    });
+
+    this.garage = new GarageModal({
+      onChange: () => {
+        this.mapUI.refreshProgressUI();
+        this.hud.refreshRewardBalance?.();
+        if (this.currentLevel) {
+          this._gearDirty = true;
+        }
+      },
     });
 
     this._bindEvents();
@@ -143,6 +174,10 @@ class AiguesBravesApp {
     });
 
     window.addEventListener('keydown', (e) => {
+      if (this.garage?.isOpen()) {
+        return;
+      }
+
       this.keys.add(e.code);
 
       if (e.code === 'Space' || e.code.startsWith('Arrow')) {
@@ -186,15 +221,24 @@ class AiguesBravesApp {
     };
   }
 
+  openGarage(vehicle = null) {
+    this.keys.clear();
+    const targetVehicle = vehicle || this.currentLevel?.vehicle || 'raft';
+    this.garage?.open(targetVehicle);
+  }
+
   toggleMute() {
     this.audio.init();
-    this.audio.setMuted(!this.audio.isMuted());
+    const nextMuted = !this.audio.isMuted();
+    this.audio.setMuted(nextMuted);
+    saveSettings({ muted: nextMuted });
     this.mapUI.syncMuteButton();
     this.hud.syncMuteButton();
   }
 
   cycleCameraMode() {
     this.cameraModeIdx = (this.cameraModeIdx + 1) % CAMERA_MODES.length;
+    saveSettings({ cameraModeIdx: this.cameraModeIdx });
     this.hud.setCameraModeLabel(CAMERA_MODES[this.cameraModeIdx]);
   }
 
@@ -274,18 +318,22 @@ class AiguesBravesApp {
 
       this.particles = new ParticleSystem(this.scene);
 
-      this.vehicleMesh = createVehicleMesh(level.vehicle);
+      const equippedSkin = getEquippedSkin(level.vehicle);
+      const vehicleUpgrades = getVehicleUpgrades(level.vehicle);
+
+      this.vehicleMesh = createVehicleMesh(level.vehicle, equippedSkin);
       if (this.vehicleMesh?.group) {
         this.levelRoot.add(this.vehicleMesh.group);
       }
 
-      this.physics = new RiverPhysics(level, this.spline, level.vehicle);
+      this.physics = new RiverPhysics(level, this.spline, level.vehicle, vehicleUpgrades);
 
       this.mapUI.hide();
       this.hud.show();
       this.hud.setLevel(level, this.spline, CAMERA_MODES[this.cameraModeIdx]);
 
       this._resetRunState();
+      this._gearDirty = false;
     } catch (err) {
       console.error('Error cargando nivel:', err);
       this.returnToMap();
@@ -300,11 +348,14 @@ class AiguesBravesApp {
     }
     this.physics.reset();
     this.elapsedAnim = 0;
+    this.finishCoastTimer = 0;
+    this.pendingReward = null;
     this.cameraShake = 0;
     this.vignetteTimer = 0;
     this.splashOverlayTimer = 0;
     this.vignetteEl.classList.remove('active');
     this.fxOverlayEl?.classList.remove('boosting', 'splashing');
+    this.hud.hideFinishBanner?.();
 
     if (Math.abs(this.camera.fov - 60) > 0.01) {
       this.camera.fov = 60;
@@ -327,6 +378,11 @@ class AiguesBravesApp {
   restartCurrentLevel() {
     document.activeElement?.blur?.();
     if (!this.currentLevel || this.appMode === 'map' || this.appMode === 'loading') return;
+    if (this._gearDirty) {
+      this._gearDirty = false;
+      this.startLevel(this.currentLevel.id);
+      return;
+    }
     this.audio.init();
     this._resetRunState();
   }
@@ -338,8 +394,11 @@ class AiguesBravesApp {
     }
     this.audio.stopAmbience();
     this.keys.clear();
+    this.finishCoastTimer = 0;
+    this.pendingReward = null;
     this.vignetteEl.classList.remove('active');
     this.fxOverlayEl?.classList.remove('boosting', 'splashing');
+    this.hud.hideFinishBanner?.();
     this.hud.hideCountdown();
     this.hud.hideModal();
     this.hud.hide();
@@ -405,6 +464,17 @@ class AiguesBravesApp {
       back = base.back * 1.85;
       up = base.up * 3.15;
       lookAhead = base.lookAhead * 1.65;
+    }
+
+    // Gentle scenic pullback while coasting across the finish basin
+    if (this.appMode === 'finishing' || this.appMode === 'ended') {
+      const coastT =
+        this.appMode === 'ended'
+          ? 1
+          : clamp(1 - (this.finishCoastTimer || 0) / 1.45, 0, 1);
+      const celebratePullback = 1 + coastT * 0.42;
+      back *= celebratePullback;
+      up *= 1 + coastT * 0.34;
     }
 
     // Blend river tangent and subtle yaw direction for smooth bend tracking
@@ -534,13 +604,16 @@ class AiguesBravesApp {
       } else if (ev === 'chuteBoost') {
         this.audio.playChuteBoost?.();
       } else if (ev === 'finish') {
+        if (this.appMode === 'finishing' || this.appMode === 'ended') continue;
         this.hud.update(dt, simState);
-        this.appMode = 'ended';
-        this.fxOverlayEl?.classList.remove('boosting', 'splashing');
-        this.audio.stopAmbience();
-        this.audio.playFinish();
-        this.hud.showVictoryModal(simState);
+        const medalId = determineMedal(simState.effectiveTime, this.currentLevel.parTimes);
+        this.pendingReward = awardFinishCoins(this.currentLevel, simState.effectiveTime, medalId);
         this.mapUI.refreshProgressUI();
+        this.appMode = 'finishing';
+        this.finishCoastTimer = 1.45;
+        this.fxOverlayEl?.classList.remove('boosting', 'splashing');
+        this.audio.playFinish();
+        this.hud.showFinishBanner('🏁 ¡META!', 'Deslizando hacia el remanso...');
       } else if (ev === 'wreck') {
         this.hud.update(dt, simState);
         this.appMode = 'ended';
@@ -653,6 +726,9 @@ class AiguesBravesApp {
 
     if (this.appMode === 'running') {
       this.physics.step(dt, input);
+    } else if (this.appMode === 'finishing') {
+      this.physics.step(dt, {});
+      this.finishCoastTimer -= dt;
     }
 
     const simState = this.physics.getState();
@@ -661,6 +737,16 @@ class AiguesBravesApp {
       this._processEvents(simState, dt);
       this._emitWakeSafe(simState);
       this.audio.updateRiver(simState.rapidIntensity || 0, simState.speed || 0, true);
+    } else if (this.appMode === 'finishing') {
+      this._emitWakeSafe(simState);
+      const decay = clamp(this.finishCoastTimer / 1.45, 0, 1);
+      this.audio.updateRiver((simState.rapidIntensity || 0) * decay, (simState.speed || 0) * decay, decay > 0.04);
+      if (this.finishCoastTimer <= 0) {
+        this.hud.hideFinishBanner?.();
+        this.appMode = 'ended';
+        this.audio.stopAmbience();
+        this.hud.showVictoryModal(simState, this.pendingReward);
+      }
     }
 
     // Update world animations & vehicle
@@ -691,7 +777,7 @@ class AiguesBravesApp {
       this.envHandle.update(dt, this.camera.position);
     }
 
-    if (this.appMode === 'running' || this.appMode === 'countdown') {
+    if (this.appMode === 'running' || this.appMode === 'countdown' || this.appMode === 'finishing') {
       this.hud.update(dt, simState);
     }
 

@@ -1,7 +1,16 @@
 import { LEVELS_MANIFEST } from '../data/levels-manifest.js';
 import { VEHICLE_CONFIGS } from '../vehicles/VehicleConfigs.js';
+import {
+  getCoins,
+  getLevelProgress,
+  getTotalMedalsCount as getTotalMedalsCountFromStore,
+  getVehicleUpgrades,
+  getEquippedSkin,
+  awardFinishCoins,
+} from '../data/SaveSystem.js';
+import { getSkinSwatches } from './GarageModal.js';
 
-const STORAGE_KEY = 'aigues_braves_catalunya_v1';
+export { getLevelProgress };
 
 export const MEDAL_META = {
   platinum: { id: 'platinum', label: 'Platino', icon: '💎', color: '#b9ecff', rank: 4 },
@@ -60,61 +69,14 @@ export function determineMedal(effectiveTime, parTimes) {
   return null;
 }
 
-export function loadProgressStore() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { levels: {} };
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && parsed.levels) {
-      return parsed;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return { levels: {} };
-}
-
-export function getLevelProgress(levelId) {
-  const store = loadProgressStore();
-  return store.levels?.[String(levelId)] || null;
-}
-
 export function saveLevelProgress(levelId, effectiveTime, medalId) {
-  const store = loadProgressStore();
-  const key = String(levelId);
-  const prev = store.levels[key] || { bestTime: null, bestMedal: null, runs: 0 };
-
-  const isNewPb = prev.bestTime === null || effectiveTime < prev.bestTime;
-  const bestTime = isNewPb ? effectiveTime : prev.bestTime;
-
-  const prevRank = prev.bestMedal ? (MEDAL_META[prev.bestMedal]?.rank ?? 0) : 0;
-  const nextRank = medalId ? (MEDAL_META[medalId]?.rank ?? 0) : 0;
-  const bestMedal = nextRank > prevRank ? medalId : prev.bestMedal;
-
-  store.levels[key] = {
-    bestTime,
-    bestMedal,
-    runs: (prev.runs || 0) + 1,
-  };
-
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // Ignore storage quota errors
-  }
-
-  return { isNewPb, record: store.levels[key] };
+  const level = LEVELS_MANIFEST.find((l) => String(l.id) === String(levelId));
+  if (!level) return { isNewPb: false, record: null };
+  return awardFinishCoins(level, effectiveTime, medalId);
 }
 
-export function getTotalMedalsCount() {
-  const store = loadProgressStore();
-  let count = 0;
-  for (const lvl of LEVELS_MANIFEST) {
-    if (store.levels?.[String(lvl.id)]?.bestMedal) {
-      count += 1;
-    }
-  }
-  return count;
+export function getTotalMedalsCount(manifest = LEVELS_MANIFEST) {
+  return getTotalMedalsCountFromStore(manifest);
 }
 
 function escapeHtml(str) {
@@ -170,10 +132,11 @@ function createSvgElement(tag, attrs = {}) {
 }
 
 export class CatalunyaMap {
-  constructor(container, { onLaunchLevel, onToggleMute, isMuted = () => false } = {}) {
+  constructor(container, { onLaunchLevel, onToggleMute, onOpenGarage, isMuted = () => false } = {}) {
     this.container = container;
     this.onLaunchLevel = onLaunchLevel;
     this.onToggleMute = onToggleMute;
+    this.onOpenGarage = onOpenGarage;
     this.isMuted = isMuted;
 
     this.mapData = null;
@@ -183,6 +146,8 @@ export class CatalunyaMap {
     this.pinElements = new Map();
     this.briefingEl = null;
     this.medalCountEl = null;
+    this.coinCountEl = null;
+    this.garageBtnEl = null;
     this.muteBtnEl = null;
 
     this._renderShell();
@@ -208,6 +173,11 @@ export class CatalunyaMap {
         </nav>
 
         <div class="topbar-actions">
+          <div class="coin-badge" id="map-coin-counter" title="Monedas acumuladas">
+            <span>🪙</span>
+            <span id="map-coin-text">0</span>
+          </div>
+          <button class="btn btn-garage-topbar" id="map-garage-btn" title="Abrir Taller y Equipamiento">🛠️ Garaje</button>
           <div class="medal-counter" id="map-medal-counter" title="Medallas obtenidas">
             <span>🏆</span>
             <span id="map-medal-text">0 / ${LEVELS_MANIFEST.length}</span>
@@ -251,12 +221,19 @@ export class CatalunyaMap {
 
     this.briefingEl = this.container.querySelector('#expedition-briefing');
     this.medalCountEl = this.container.querySelector('#map-medal-text');
+    this.coinCountEl = this.container.querySelector('#map-coin-text');
+    this.garageBtnEl = this.container.querySelector('#map-garage-btn');
     this.muteBtnEl = this.container.querySelector('#map-mute-btn');
 
     this.container.querySelectorAll('.filter-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.setFilter(btn.dataset.vehicle || 'all');
       });
+    });
+
+    this.garageBtnEl?.addEventListener('click', () => {
+      const current = LEVELS_MANIFEST.find((l) => l.id === this.selectedLevelId) || LEVELS_MANIFEST[0];
+      this.onOpenGarage?.(current?.vehicle || 'raft');
     });
 
     this.muteBtnEl.addEventListener('click', () => {
@@ -665,6 +642,9 @@ export class CatalunyaMap {
     const vMeta = VEHICLE_UI_META[level.vehicle] || VEHICLE_UI_META.raft;
     const vCfg = VEHICLE_CONFIGS[level.vehicle] || VEHICLE_CONFIGS.raft;
     const stats = vCfg.stats || { durability: 75, agility: 75, speed: 75 };
+    const upgrades = getVehicleUpgrades(level.vehicle) || { hull: 0, stamina: 0 };
+    const equippedSkin = getEquippedSkin(level.vehicle);
+    const [sw0, sw1, sw2] = getSkinSwatches(equippedSkin);
     const pt = normalizeParTimes(level.parTimes);
     const prog = getLevelProgress(level.id);
     const earnedRank = prog?.bestMedal ? (MEDAL_META[prog.bestMedal]?.rank ?? 0) : 0;
@@ -748,6 +728,17 @@ export class CatalunyaMap {
             <span class="stat-num">${stats.speed}</span>
           </div>
         </div>
+        <div class="briefing-gear-row">
+          <div class="briefing-gear-badges">
+            <span class="gear-pill" title="Nivel de Aguante / Casco">🛡️ Aguante <strong>Nv ${upgrades.hull ?? 0}</strong></span>
+            <span class="gear-pill" title="Nivel de Resistencia / Energía">⚡ Resistencia <strong>Nv ${upgrades.stamina ?? 0}</strong></span>
+            <span class="gear-pill gear-skin-pill" title="Skin equipada">
+              <span class="mini-swatch-bar" style="background:linear-gradient(90deg, ${sw0} 0 33.3%, ${sw1} 33.3% 66.6%, ${sw2} 66.6% 100%);"></span>
+              <span>${escapeHtml(equippedSkin?.name || 'Estándar')}</span>
+            </span>
+          </div>
+          <button class="btn btn-garage-quick" id="btn-briefing-garage" type="button">🛠️ Mejorar / Skins</button>
+        </div>
         <div class="vehicle-controls-hint">${escapeHtml(vMeta.controlsEs)}</div>
       </div>
 
@@ -791,11 +782,19 @@ export class CatalunyaMap {
     if (launchBtn) {
       launchBtn.addEventListener('click', () => this.launchSelected());
     }
+
+    const garageQuickBtn = this.briefingEl.querySelector('#btn-briefing-garage');
+    if (garageQuickBtn) {
+      garageQuickBtn.addEventListener('click', () => this.onOpenGarage?.(level.vehicle));
+    }
   }
 
   refreshProgressUI() {
     if (this.medalCountEl) {
-      this.medalCountEl.textContent = `${getTotalMedalsCount()} / ${LEVELS_MANIFEST.length}`;
+      this.medalCountEl.textContent = `${getTotalMedalsCount(LEVELS_MANIFEST)} / ${LEVELS_MANIFEST.length}`;
+    }
+    if (this.coinCountEl) {
+      this.coinCountEl.textContent = getCoins().toLocaleString('es-ES');
     }
     this._syncPinsVisuals();
     this.renderBriefing();
