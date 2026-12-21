@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aigües Braves Catalunya — Descenso de Aguas Bravas</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b1926'/><path d='M10 40 Q22 28 32 38 T54 34' stroke='%2318d4e8' stroke-width='6' fill='none' stroke-linecap='round'/><path d='M14 24 L32 10 L50 24' stroke='%23f5b700' stroke-width='5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.min.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="Escenario 3D de descenso de aguas bravas"></canvas>
+  <div id="fx-overlay" class="fx-overlay" aria-hidden="true"></div>
+  <div id="damage-vignette" class="damage-vignette" aria-hidden="true"></div>
+
+  <main id="map-screen" class="screen map-screen" role="main"></main>
+  <section id="hud-screen" class="screen hud-screen hidden" aria-label="Panel de carrera"></section>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
