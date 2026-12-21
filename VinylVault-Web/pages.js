@@ -2671,6 +2671,18 @@ function renderSettings(root) {
         </div>
 
         <div class="panel-card" style="margin:0">
+          <h3 style="font-size:15px;margin-bottom:6px">📱 Widget para iOS (Scriptable)</h3>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+            Descarga el archivo <code>.scriptable</code> en tu iPhone y tócalo para importarlo directamente en la app <strong>Scriptable</strong> con su icono y nombre. Luego pulsa ▶ para iniciar sesión y añade el widget en tu pantalla de inicio (<code>now</code>, <code>stats</code>, <code>gallery</code>, <code>top</code> o <code>daily</code> en <em>Parameter</em>).
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a href="ios-widget/VinylVaultWidget.scriptable" download="Vinyl Vault.scriptable" class="btn btn-sm btn-primary" style="text-decoration:none">⬇️ Descargar .scriptable (Autoimportar)</a>
+            <button id="btn-copy-widget-js" class="btn btn-sm" type="button">📋 Copiar código JS</button>
+            <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost" style="text-decoration:none">App Store: Scriptable</a>
+          </div>
+        </div>
+
+        <div class="panel-card" style="margin:0">
           <h3 style="font-size:15px;margin-bottom:10px">Registro de Operaciones Recientes</h3>
           <div style="background:var(--card);border:1px solid var(--border);border-radius:9px;padding:12px;min-height:84px;max-height:150px;overflow-y:auto;font-size:12px;color:var(--muted)">
             ${state.sessionLogs.length
@@ -3086,6 +3098,18 @@ function renderSettings(root) {
       const pm = document.getElementById('pass-msg');
       pm.className = 'msg-box ' + (error ? 'msg-err' : 'msg-ok');
       pm.textContent = error ? error.message : '¡Contraseña actualizada correctamente!';
+    };
+    const bCopyW = document.getElementById('btn-copy-widget-js');
+    if (bCopyW) bCopyW.onclick = async () => {
+      try {
+        const res = await fetch('ios-widget/VinylVaultWidget.js?v=3.6.2f');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const txt = await res.text();
+        await navigator.clipboard.writeText(txt);
+        showToast('Código del widget copiado al portapapeles');
+      } catch (_) {
+        showToast('No se pudo copiar; usa el botón Descargar .scriptable');
+      }
     };
   } else if (state.settingsTab === 'defaults') {
     root.querySelectorAll('[data-def-cbit]').forEach(b => b.onclick = () => {
