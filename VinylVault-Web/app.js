@@ -759,8 +759,25 @@ function buildPriceEvolutionChart(canvas, priceRows, desiredPrice = 0) {
 }
 
 /* ==================== AUTH ==================== */
+function setBootStatus(msg) {
+  const el = document.getElementById('boot-splash-msg');
+  if (el) el.textContent = msg;
+}
+
+function hideBootSplash() {
+  const sp = document.getElementById('boot-splash');
+  if (!sp || sp.dataset.done) return;
+  sp.dataset.done = '1';
+  sp.style.opacity = '0';
+  setTimeout(() => sp.remove(), 220);
+}
+
 async function initAuth() {
-  if (localStorage.getItem('vv_theme') === 'light') document.body.classList.add('light');
+  if (localStorage.getItem('vv_theme') === 'light') {
+    document.body.classList.add('light');
+    const sp = document.getElementById('boot-splash');
+    if (sp) { sp.style.background = '#f4f6fa'; sp.style.color = '#0f172a'; }
+  }
   applyAccentColor(state.accentColor);
   document.documentElement.style.setProperty('--card-size', state.cardSize + 'px');
   applyBasicMode();
@@ -768,22 +785,34 @@ async function initAuth() {
 
   const isInviteOrRecovery = /type=(invite|recovery)/i.test(window.location.hash || '');
 
-  let client = makeClient(true);
-  let { data: { session } } = await client.auth.getSession();
-  if (!session) {
-    const sessClient = makeClient(false);
-    const res = await sessClient.auth.getSession();
-    if (res.data.session) { client = sessClient; session = res.data.session; }
-  }
-  sb = client;
-
-  setupAuthUI();
-  if (session?.user) {
-    await onSignedIn(session.user);
-    if (isInviteOrRecovery) {
-      history.replaceState(null, '', window.location.pathname + window.location.search);
-      openSetPasswordModal();
+  try {
+    setBootStatus('Verificando sesión...');
+    let client = makeClient(true);
+    let { data: { session } } = await client.auth.getSession();
+    if (!session) {
+      const sessClient = makeClient(false);
+      const res = await sessClient.auth.getSession();
+      if (res.data.session) { client = sessClient; session = res.data.session; }
     }
+    sb = client;
+
+    setupAuthUI();
+    if (session?.user) {
+      setBootStatus('Cargando tu colección...');
+      await onSignedIn(session.user);
+      hideBootSplash();
+      if (isInviteOrRecovery) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        openSetPasswordModal();
+      }
+    } else {
+      document.getElementById('auth-screen').classList.remove('hidden');
+      hideBootSplash();
+    }
+  } catch (_) {
+    try { setupAuthUI(); } catch (__) {}
+    document.getElementById('auth-screen').classList.remove('hidden');
+    hideBootSplash();
   }
 }
 
