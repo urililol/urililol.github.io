@@ -1900,9 +1900,17 @@ function renderTracking(root) {
   root.querySelectorAll('[data-del-play]').forEach(b => b.onclick = async (e) => {
     e.stopPropagation();
     if (!confirm('¿Eliminar esta reproducción?')) return;
-    await sb.from('plays').delete().eq('id', Number(b.dataset.delPlay));
+    const pid = Number(b.dataset.delPlay);
+    const { error } = await sb.from('plays').delete().eq('id', pid);
+    if (error) { showToast('Error al eliminar: ' + error.message); return; }
+    state.allPlays = (state.allPlays || []).filter(p => p.id !== pid);
+    state.playDevices = (state.playDevices || []).filter(pd => pd.play_id !== pid);
+    applyHiddenVisibility();
+    applySyncedSettingsAndDerived();
+    checkNowPlayingFromHistory();
+    bumpSyncRev();
+    renderAll();
     showToast('Reproducción eliminada');
-    await loadAllData();
   });
   root.querySelectorAll('[data-pick-vid]').forEach(el => el.onclick = () => {
     const vid = Number(el.dataset.pickVid);
@@ -3117,29 +3125,40 @@ function renderSettings(root) {
       m ^= (1 << Number(b.dataset.defCbit));
       if ((m & 0xF) === 0) m = 1;
       localStorage.setItem('vv_def_coll_mask', String(m));
+      saveSettingToSupabase('def_coll_status_mask', String(m));
       renderSettings(root);
     });
-    document.getElementById('def-csort').onchange = (e) => { localStorage.setItem('vv_def_coll_sort', e.target.value); };
+    document.getElementById('def-csort').onchange = (e) => {
+      localStorage.setItem('vv_def_coll_sort', e.target.value);
+      saveSettingToSupabase('web_def_coll_sort', e.target.value);
+    };
     document.getElementById('def-cinv').onclick = () => {
-      const cur = localStorage.getItem('vv_def_coll_inv') === '1';
-      localStorage.setItem('vv_def_coll_inv', cur ? '0' : '1');
+      const nxt = localStorage.getItem('vv_def_coll_inv') === '1' ? '0' : '1';
+      localStorage.setItem('vv_def_coll_inv', nxt);
+      saveSettingToSupabase('def_coll_sort_inverted', nxt);
       renderSettings(root);
     };
     document.getElementById('def-badge').onchange = (e) => {
       localStorage.setItem('vv_card_badge', e.target.value);
       state.cardBadge = e.target.value;
+      saveSettingToSupabase('web_def_card_badge', e.target.value);
     };
     root.querySelectorAll('[data-def-wbit]').forEach(b => b.onclick = () => {
       let m = Number(localStorage.getItem('vv_def_wish_mask') || 0b1111);
       m ^= (1 << Number(b.dataset.defWbit));
       if ((m & 0xF) === 0) m = 0b1111;
       localStorage.setItem('vv_def_wish_mask', String(m));
+      saveSettingToSupabase('def_wish_filter_mask', String(m));
       renderSettings(root);
     });
-    document.getElementById('def-wsort').onchange = (e) => { localStorage.setItem('vv_def_wish_sort', e.target.value); };
+    document.getElementById('def-wsort').onchange = (e) => {
+      localStorage.setItem('vv_def_wish_sort', e.target.value);
+      saveSettingToSupabase('web_def_wish_sort', e.target.value);
+    };
     document.getElementById('def-winv').onclick = () => {
-      const cur = localStorage.getItem('vv_def_wish_inv') === '1';
-      localStorage.setItem('vv_def_wish_inv', cur ? '0' : '1');
+      const nxt = localStorage.getItem('vv_def_wish_inv') === '1' ? '0' : '1';
+      localStorage.setItem('vv_def_wish_inv', nxt);
+      saveSettingToSupabase('def_wish_sort_inverted', nxt);
       renderSettings(root);
     };
     document.getElementById('def-apply-now').onclick = () => {
@@ -3154,13 +3173,22 @@ function renderSettings(root) {
       showToast('Filtros por defecto aplicados a las vistas');
     };
     document.getElementById('def-reset-fac').onclick = () => {
-      localStorage.setItem('vv_def_coll_mask', String((1 << 0) | (1 << 1)));
+      const defMask = String((1 << 0) | (1 << 1));
+      const defWMask = String(0b1111);
+      localStorage.setItem('vv_def_coll_mask', defMask);
       localStorage.setItem('vv_def_coll_sort', 'title');
       localStorage.setItem('vv_def_coll_inv', '0');
       localStorage.setItem('vv_card_badge', 'none');
-      localStorage.setItem('vv_def_wish_mask', String(0b1111));
+      localStorage.setItem('vv_def_wish_mask', defWMask);
       localStorage.setItem('vv_def_wish_sort', 'priority');
       localStorage.setItem('vv_def_wish_inv', '0');
+      saveSettingToSupabase('def_coll_status_mask', defMask);
+      saveSettingToSupabase('web_def_coll_sort', 'title');
+      saveSettingToSupabase('def_coll_sort_inverted', '0');
+      saveSettingToSupabase('web_def_card_badge', 'none');
+      saveSettingToSupabase('def_wish_filter_mask', defWMask);
+      saveSettingToSupabase('web_def_wish_sort', 'priority');
+      saveSettingToSupabase('def_wish_sort_inverted', '0');
       addSessionLog('Filtros por defecto restablecidos de fábrica');
       showToast('Valores de fábrica restablecidos');
       renderSettings(root);
@@ -3278,115 +3306,547 @@ function renderSettings(root) {
   }
 }
 
-/* ==================== 7. VINYL WRAPPED (6 SLIDES + FULL LISTS + PNG) ==================== */
-function openWrappedModal(year) {
-  const cutoff = `${year}-12-21 23:59:59`;
-  const cutoffDay = `${year}-12-21`;
-  const yPlays = state.plays.filter(p => (p.played_at || '').startsWith(String(year)) && (p.played_at || '') <= cutoff);
-  const totalMins = yPlays.reduce((s, p) => s + (state.vinyls.find(v => v.id === p.vinyl_id)?.duration_minutes || 40), 0);
-  const vMap = {}, aMap = {}, mCnt = Array(12).fill(0);
-  yPlays.forEach(p => {
-    const v = state.vinyls.find(x => x.id === p.vinyl_id);
-    vMap[p.vinyl_id] = (vMap[p.vinyl_id] || 0) + 1;
-    if (v?.artist) aMap[v.artist] = (aMap[v.artist] || 0) + 1;
-    const mo = Number((p.played_at || '').slice(5, 7)) - 1;
-    if (mo >= 0 && mo < 12) mCnt[mo]++;
+/* ==================== 7. VINYL WRAPPED (paridad con la versión de escritorio) ==================== */
+const WR_THEMES = [
+  { top: '#200c44', bot: '#0e061e', acc: [30, 215, 96],   acc2: [255, 46, 147] },
+  { top: '#082a34', bot: '#041218', acc: [34, 211, 238],  acc2: [250, 204, 21] },
+  { top: '#360c20', bot: '#14050e', acc: [251, 113, 133], acc2: [251, 191, 36] },
+  { top: '#0e183e', bot: '#060a1a', acc: [96, 165, 250],  acc2: [30, 215, 96] },
+  { top: '#082c1e', bot: '#04120c', acc: [250, 204, 21],  acc2: [52, 211, 153] },
+  { top: '#12121c', bot: '#0a0a10', acc: [30, 215, 96],   acc2: [192, 132, 252] }
+];
+const WR_SLIDES = 6;
+const WR_WDAY = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const WR_TOD = ['Madrugada (00-06h)', 'Mañana (06-12h)', 'Tarde (12-19h)', 'Noche (19-24h)'];
+
+function wrFmtDur(mins) {
+  const m = Math.max(0, Math.round(mins || 0));
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} min`;
+}
+
+function wrComputeData(year) {
+  const cutoff = `${year}-12-21`;
+  const inYear = (d) => {
+    const s = String(d || '');
+    if (s.length < 4 || Number(s.slice(0, 4)) !== year) return false;
+    if (s.length >= 10 && s.slice(0, 10) > cutoff) return false;
+    return true;
+  };
+  const vById = new Map(state.vinyls.map(v => [v.id, v]));
+  const d = {
+    year, totalPlays: 0, totalMins: 0, uniqueV: 0, uniqueA: 0,
+    monthPlays: Array(12).fill(0), weekdayPlays: Array(7).fill(0), todPlays: Array(4).fill(0),
+    bestMonth: 0, bestWd: 0, bestTod: 0, bestDay: '', bestDayPlays: 0,
+    boughtCount: 0, spentVinyls: 0, spentDevices: 0, spentStylus: 0, totalSpent: 0, avgPrice: 0, costPerPlay: 0,
+    bestVal: null, topV: [], allV: [], topA: [], allA: []
+  };
+  const vMap = new Map(), aMap = new Map(), dayMap = new Map();
+
+  state.plays.forEach(p => {
+    const s = String(p.played_at || '');
+    if (!inYear(s)) return;
+    const v = vById.get(p.vinyl_id);
+    const dur = (v && Number(v.duration_minutes) > 0) ? Number(v.duration_minutes) : 40;
+    d.totalPlays++; d.totalMins += dur;
+
+    const mo = Number(s.slice(5, 7)) - 1;
+    if (mo >= 0 && mo < 12) {
+      d.monthPlays[mo]++;
+      const wd = new Date(Number(s.slice(0, 4)), mo, Number(s.slice(8, 10)) || 1).getDay();
+      if (wd >= 0 && wd < 7) d.weekdayPlays[wd]++;
+      const hr = s.length >= 13 ? Number(s.slice(11, 13)) : 0;
+      d.todPlays[hr < 6 ? 0 : hr < 12 ? 1 : hr < 19 ? 2 : 3]++;
+    }
+    if (s.length >= 10) dayMap.set(s.slice(0, 10), (dayMap.get(s.slice(0, 10)) || 0) + 1);
+
+    const ve = vMap.get(p.vinyl_id) || { id: p.vinyl_id, plays: 0, mins: 0 };
+    ve.plays++; ve.mins += dur; vMap.set(p.vinyl_id, ve);
+    if (v && v.artist) {
+      const k = v.artist.toLowerCase();
+      const ae = aMap.get(k) || { name: v.artist, plays: 0, mins: 0 };
+      ae.plays++; ae.mins += dur; aMap.set(k, ae);
+    }
   });
-  const allV = Object.entries(vMap).sort((a, b) => b[1] - a[1]);
-  const allA = Object.entries(aMap).sort((a, b) => b[1] - a[1]);
-  const bestM = mCnt.indexOf(Math.max(...mCnt));
-  const boughtY = state.vinyls.filter(v => (v.purchase_date || '').startsWith(String(year)) && (v.purchase_date || '').slice(0, 10) <= cutoffDay);
-  const spentY = boughtY.reduce((s, v) => s + Number(v.purchase_price || 0), 0);
 
-  const slides = [
-    { bg: 'linear-gradient(155deg,#200c44,#0e061e)', title: `Tu año en vinilo`,
-      sub: `${yPlays.length} escuchas · ${fmtDur(totalMins)}`,
-      body: `<div class="kpi-grid"><div class="kpi" style="background:rgba(255,255,255,.08);border:none"><div class="kpi-lbl">Escuchas</div><div class="kpi-val" style="color:#1ed760">${yPlays.length}</div></div><div class="kpi" style="background:rgba(255,255,255,.08);border:none"><div class="kpi-lbl">Tiempo</div><div class="kpi-val" style="color:#ff2e93">${fmtDur(totalMins)}</div></div></div>` },
-    { bg: 'linear-gradient(155deg,#082a34,#041218)', title: 'Tu Top 5 Vinilos',
-      sub: `${allV.length} vinilos distintos reproducidos`,
-      body: `${allV.slice(0, 5).map(([id, c], i) => {
-        const v = state.vinyls.find(x => x.id === Number(id));
-        const cu = coverUrl(v?.cover_image);
-        return `<div style="display:flex;align-items:center;gap:10px;padding:7px 10px;background:rgba(255,255,255,.08);border-radius:8px;margin-bottom:6px">
-          <strong style="color:#1ed760">#${i + 1}</strong>
-          ${cu ? `<img src="${cu}" style="width:34px;height:34px;border-radius:5px;object-fit:cover" />` : ''}
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v?.title || 'Vinilo')}</span>
-          <strong style="color:#facc15">${c}</strong>
-        </div>`;
-      }).join('') || '<p>Sin escuchas este año</p>'}
-      ${allV.length > 5 ? `<button id="wr-all-v" class="btn btn-xs btn-full" style="margin-top:8px;background:rgba(255,255,255,.14);color:#fff">Ver lista completa (${allV.length})</button>` : ''}` },
-    { bg: 'linear-gradient(155deg,#360c20,#14050e)', title: 'Tus Top 5 Artistas',
-      sub: `${allA.length} artistas distintos`,
-      body: `${allA.slice(0, 5).map(([n, c], i) => {
-        const img = coverUrl(state.artistImages[n.toLowerCase()]);
-        return `<div style="display:flex;align-items:center;gap:10px;padding:7px 10px;background:rgba(255,255,255,.08);border-radius:8px;margin-bottom:6px">
-          <strong style="color:#ff2e93">#${i + 1}</strong>
-          ${img ? `<img src="${img}" style="width:34px;height:34px;border-radius:50%;object-fit:cover" />` : ''}
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</span>
-          <strong style="color:#fbbf24">${c}</strong>
-        </div>`;
-      }).join('') || '<p>Sin artistas este año</p>'}
-      ${allA.length > 5 ? `<button id="wr-all-a" class="btn btn-xs btn-full" style="margin-top:8px;background:rgba(255,255,255,.14);color:#fff">Ver lista completa (${allA.length})</button>` : ''}` },
-    { bg: 'linear-gradient(155deg,#0e183e,#060a1a)', title: 'Tu Mes Más Musical',
-      sub: `${MONTHS_ES[bestM]} (${mCnt[bestM]} escuchas)`,
-      body: `<div style="font-size:38px;font-weight:800;color:#1ed760;margin:16px 0">${MONTHS_ES[bestM]}</div><p style="opacity:.85">${mCnt[bestM]} escuchas registradas en tu mes estrella.</p>` },
-    { bg: 'linear-gradient(155deg,#2a1f08,#120d03)', title: 'Tu Colección en ' + year,
-      sub: `${boughtY.length} compras · ${fmtMoney(spentY)}`,
-      body: `<div class="kpi-grid"><div class="kpi" style="background:rgba(255,255,255,.08);border:none"><div class="kpi-lbl">Vinilos Comprados</div><div class="kpi-val" style="color:#facc15">${boughtY.length}</div></div><div class="kpi" style="background:rgba(255,255,255,.08);border:none"><div class="kpi-lbl">Inversión ${year}</div><div class="kpi-val" style="color:#38bdf8">${fmtMoney(spentY)}</div></div></div>` },
-    { bg: 'linear-gradient(155deg,#122b1e,#07120c)', title: `Resumen ${year}`,
-      sub: `Top: ${allA[0]?.[0] || '-'} · ${fmtDur(totalMins)}`,
-      body: `<div style="line-height:1.9;font-size:15px">
-        <div>🎵 <strong>${yPlays.length}</strong> sesiones en el plato</div>
-        <div>⏱ <strong>${fmtDur(totalMins)}</strong> de música analógica</div>
-        <div>⭐ Artista #1: <strong>${esc(allA[0]?.[0] || '-')}</strong></div>
-        <div>💿 Discos añadidos: <strong>${boughtY.length}</strong> (${fmtMoney(spentY)})</div>
-      </div>` }
-  ];
+  const cmp = (a, b) => (b.plays - a.plays) || (b.mins - a.mins);
+  d.allV = Array.from(vMap.values()).sort(cmp);
+  d.allA = Array.from(aMap.values()).sort(cmp);
+  d.topV = d.allV.slice(0, 5);
+  d.topA = d.allA.slice(0, 5);
+  d.uniqueV = d.allV.length; d.uniqueA = d.allA.length;
 
-  const renderSlide = () => {
-    const s = slides[state.wrappedSlide] || slides[0];
+  for (let m = 1; m < 12; m++) if (d.monthPlays[m] > d.monthPlays[d.bestMonth]) d.bestMonth = m;
+  for (let w = 1; w < 7; w++) if (d.weekdayPlays[w] > d.weekdayPlays[d.bestWd]) d.bestWd = w;
+  for (let t = 1; t < 4; t++) if (d.todPlays[t] > d.todPlays[d.bestTod]) d.bestTod = t;
+  dayMap.forEach((c, day) => { if (c > d.bestDayPlays) { d.bestDayPlays = c; d.bestDay = day; } });
+
+  state.vinyls.forEach(v => {
+    if (v.status === 4 || v.status === 3) return;
+    const inYr = inYear(v.purchase_date) || (!v.purchase_date && inYear(v.receive_date));
+    if (!inYr) return;
+    d.boughtCount++;
+    if (Number(v.purchase_price) > 0) d.spentVinyls += Number(v.purchase_price);
+    const val = Number(v.current_price) > 0 ? Number(v.current_price) : Number(v.purchase_price || 0);
+    if (val > (d.bestVal?.price || 0)) d.bestVal = { id: v.id, title: v.title, artist: v.artist, price: val, cover: v.cover_image };
+  });
+  if (d.boughtCount > 0) d.avgPrice = d.spentVinyls / d.boughtCount;
+  (state.turntables || []).forEach(t => { if (inYear(t.purchase_date) && Number(t.purchase_price) > 0) d.spentDevices += Number(t.purchase_price); });
+  (state.stylusHistory || []).forEach(s => { if (inYear(s.installed_at) && Number(s.cost) > 0) d.spentStylus += Number(s.cost); });
+  d.totalSpent = d.spentVinyls + d.spentDevices + d.spentStylus;
+  d.costPerPlay = d.totalPlays > 0 ? d.totalSpent / d.totalPlays : 0;
+
+  if (d.totalPlays === 0 && d.boughtCount === 0) {
+    d.pTitle = 'Nuevo Comienzo'; d.pDesc = `Aún no hay escuchas registradas en ${year}. ¡Pon un disco a girar!`;
+  } else if (d.bestTod === 3 || d.bestTod === 0) {
+    d.pTitle = 'Melómano Nocturno'; d.pDesc = 'Tu aguja cobra vida cuando cae la noche: el momento perfecto para el vinilo.';
+  } else if (d.uniqueA >= 15 && d.totalPlays >= 30) {
+    d.pTitle = 'Explorador Sonoro'; d.pDesc = `Recorriste ${d.uniqueA} artistas distintos sin encasillarte en un solo sonido.`;
+  } else if (d.boughtCount >= 12) {
+    d.pTitle = 'Cazador de Ediciones'; d.pDesc = `Sumaste ${d.boughtCount} discos a tu estantería este año: puro instinto coleccionista.`;
+  } else if ((d.topV[0]?.plays || 0) >= 8) {
+    d.pTitle = 'Fiel a tus Clásicos'; d.pDesc = 'Cuando un álbum te atrapa, no paras de darle la vuelta una y otra vez.';
+  } else {
+    d.pTitle = 'Ritual Analógico'; d.pDesc = 'Disfrutas cada escucha con calma, convirtiendo cada cara en un ritual.';
+  }
+  return d;
+}
+
+function wrCov(path, round) {
+  const u = coverUrl(path);
+  return u ? `<img class="wr-cov${round ? ' round' : ''}" src="${u}" alt="" />` : `<div class="wr-cov ph${round ? ' round' : ''}"></div>`;
+}
+function wrArtistThumb(name) {
+  const u = coverUrl(state.artistImages[String(name || '').toLowerCase()]);
+  if (u) return `<img class="wr-cov round" src="${u}" alt="" />`;
+  const ini = esc((name || '?').trim().charAt(0).toUpperCase() || '?');
+  return `<div class="wr-cov round" style="background:var(--acc);color:#140812;font-weight:800;font-size:15px">${ini}</div>`;
+}
+const wrCount = (n, fmt) => `<span data-count="${Number(n) || 0}" data-fmt="${fmt}">${fmt === 'dur' ? wrFmtDur(n) : fmt === 'money' ? fmtMoney(n) : Math.round(n || 0)}</span>`;
+const wrKpi = (i, label, valHtml, cls) => `<div class="wr-kpi wr-rise" style="--i:${i}"><div class="wr-kpi-l">${label}</div><div class="wr-kpi-v ${cls}">${valHtml}</div></div>`;
+
+function wrSlideHtml(d, idx) {
+  const vOf = (id) => state.vinyls.find(v => v.id === id);
+  const head = (t, s, subStyle) => `<div class="wr-h1 wr-rise" style="--i:0">${t}</div><div class="wr-sub wr-rise" style="--i:1;${subStyle || ''}">${s}</div>`;
+
+  if (idx === 0) {
+    return head('Tu año en vinilos', 'Cada giro, cada disco y cada momento analógico.') + `
+      <div class="wr-grid2">
+        ${wrKpi(1, 'Escuchas totales', wrCount(d.totalPlays, 'int'), 'a')}
+        ${wrKpi(2, 'Tiempo girando', wrCount(d.totalMins, 'dur'), 'b')}
+        ${wrKpi(3, 'Discos distintos', wrCount(d.uniqueV, 'int'), 'a')}
+        ${wrKpi(4, 'Artistas distintos', wrCount(d.uniqueA, 'int'), 'b')}
+      </div>
+      <div class="wr-person wr-rise" style="--i:5">
+        <small>TU PERSONALIDAD SONORA</small><strong>${esc(d.pTitle)}</strong><span>${esc(d.pDesc)}</span>
+      </div>`;
+  }
+
+  if (idx === 1) {
+    let body;
+    if (!d.topV.length) {
+      body = '<div class="wr-sub" style="text-align:center;margin-top:60px">Sin reproducciones registradas en este año</div>';
+    } else {
+      const h = d.topV[0], hv = vOf(h.id);
+      body = `<div class="wr-hero wr-rise" style="--i:0">
+          ${wrCov(hv?.cover_image, false)}
+          <div class="wr-hero-t"><small>#1  EL REY DEL PLATO</small><b>${esc(hv?.title || 'Vinilo')}</b><em>${esc(hv?.artist || '-')}</em>
+          <i>${wrCount(h.plays, 'int')} escuchas  ·  ${wrFmtDur(h.mins)}</i></div></div>`;
+      body += d.topV.slice(1).map((r, k) => {
+        const v = vOf(r.id);
+        return `<div class="wr-row wr-slide-r" style="--i:${k + 1}"><span class="rk">#${k + 2}</span>${wrCov(v?.cover_image, false)}
+          <div class="wr-row-t"><b>${esc(v?.title || 'Vinilo')}</b><small>${esc(v?.artist || '-')}</small></div><span class="pl">${r.plays} plays</span></div>`;
+      }).join('');
+      if (d.allV.length) body += `<button type="button" id="wr-all-v" class="wr-more wr-rise" style="--i:5">Ver lista completa (${d.allV.length} vinilos)</button>`;
+    }
+    return head('Tu Top 5 Vinilos', 'Los discos que más hicieron girar tu aguja.') + body;
+  }
+
+  if (idx === 2) {
+    let body;
+    if (!d.topA.length) {
+      body = '<div class="wr-sub" style="text-align:center;margin-top:60px">Sin artistas escuchados en este año</div>';
+    } else {
+      const h = d.topA[0];
+      const pct = d.totalPlays > 0 ? Math.round(h.plays * 100 / d.totalPlays) : 0;
+      body = `<div class="wr-hero wr-rise" style="--i:0">
+          ${wrArtistThumb(h.name)}
+          <div class="wr-hero-t"><small>#1  ARTISTA DEL AÑO</small><b>${esc(h.name)}</b>
+          <i>${wrCount(h.plays, 'int')} escuchas (${pct}% del año)  ·  ${wrFmtDur(h.mins)}</i></div></div>`;
+      const maxP = h.plays || 1;
+      body += d.topA.slice(1).map((r, k) => `<div class="wr-row wr-slide-r" style="--i:${k + 1}"><span class="rk">#${k + 2}</span>${wrArtistThumb(r.name)}
+          <div class="wr-row-t"><b>${esc(r.name)}</b><div class="wr-bar" style="--w:${(r.plays / maxP * 100).toFixed(1)}%;--i:${k + 1}"><i></i></div></div><span class="pl">${r.plays} plays</span></div>`).join('');
+      if (d.allA.length) body += `<button type="button" id="wr-all-a" class="wr-more wr-rise" style="--i:5">Ver lista completa (${d.allA.length} artistas)</button>`;
+    }
+    return head('Tus Top 5 Artistas', 'Las voces y bandas que definieron tu año.') + body;
+  }
+
+  if (idx === 3) {
+    const MON = ['E', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+    const maxM = Math.max(1, ...d.monthPlays);
+    const chart = d.monthPlays.map((c, m) => `<div class="col"><div class="bar${c === 0 ? ' zero' : ''}${m === d.bestMonth && c > 0 ? ' best' : ''}" style="--h:${Math.max(c ? 4 : 3, c / maxM * 100).toFixed(1)}%;--m:${m}" title="${MONTHS_ES[m]}: ${c}"></div><small>${MON[m]}</small></div>`).join('');
+    const habits = [
+      ['DÍA DE LA SEMANA FAVORITO', `${WR_WDAY[d.bestWd]} (${d.weekdayPlays[d.bestWd]} plays)`],
+      ['FRANJA HORARIA FAVORITA', WR_TOD[d.bestTod]],
+      ['DÍA RÉCORD DE ESCUCHAS', d.bestDayPlays > 0 ? `${d.bestDay} (${d.bestDayPlays} plays)` : 'Sin registros']
+    ].map(([k, v], i) => `<div class="wr-habit wr-slide-r" style="--i:${i + 2}"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
+    return head('Ritmo Mensual y Hábitos', `Tu mes más intenso: ${MONTHS_ES[d.bestMonth]} (${d.monthPlays[d.bestMonth]} escuchas)`, 'color:var(--acc2)')
+      + `<div class="wr-chart wr-rise" style="--i:1">${chart}</div>${habits}`;
+  }
+
+  if (idx === 4) {
+    const bv = d.bestVal;
+    return head('Inversión y Tesoros', 'Lo que creció tu colección este año.') + `
+      <div class="wr-grid2">
+        ${wrKpi(1, 'Inversión total', wrCount(d.totalSpent, 'money'), 'a')}
+        ${wrKpi(2, 'Vinilos añadidos', `${wrCount(d.boughtCount, 'int')} (${fmtMoney(d.spentVinyls)})`, 'b')}
+        ${wrKpi(3, 'Precio medio / LP', wrCount(d.avgPrice, 'money'), 'a')}
+        ${wrKpi(4, 'Coste por escucha', wrCount(d.costPerPlay, 'money'), 'b')}
+      </div>
+      <div class="wr-sub wr-rise" style="--i:4;margin-bottom:12px">En equipo y agujas: ${fmtMoney(d.spentDevices + d.spentStylus)}</div>
+      ${bv ? `<div class="wr-hero wr-rise" style="--i:5">${wrCov(bv.cover, false)}
+        <div class="wr-hero-t"><small>JOYA MÁS VALIOSA DEL AÑO</small><b>${esc(bv.title)}</b><em>${esc(bv.artist || '-')}</em><i>${fmtMoney(bv.price)}</i></div></div>` : ''}`;
+  }
+
+  const v1 = d.topV[0] ? vOf(d.topV[0].id) : null;
+  return `<div class="wr-h1 wr-rise" style="--i:0;font-size:22px">Tu Resumen Compartible</div>
+    <div style="height:12px"></div>
+    <div class="wr-rise" style="--i:1;display:flex;justify-content:center">${v1 ? wrCov(v1.cover_image, false).replace('class="wr-cov', 'class="wr-share-cov wr-cov') : '<div class="wr-share-cov wr-cov ph"></div>'}</div>
+    <div class="wr-two wr-rise" style="--i:2"><div><small>VINILO #1</small><b>${esc(v1?.title || '-')}</b></div><div><small>ARTISTA #1</small><b>${esc(d.topA[0]?.name || '-')}</b></div></div>
+    <div class="wr-sep"></div>
+    <div class="wr-two wr-rise" style="--i:3"><div><small>ESCUCHAS</small><b style="font-size:18px;color:var(--acc)">${wrCount(d.totalPlays, 'int')}</b></div><div><small>TIEMPO TOTAL</small><b style="font-size:18px;color:var(--acc2)">${wrCount(d.totalMins, 'dur')}</b></div></div>
+    <div class="wr-two wr-rise" style="--i:4"><div><small>MES TOP</small><b style="font-size:18px;color:var(--acc)">${MONTHS_ES[d.bestMonth]}</b></div><div><small>INVERTIDO</small><b style="font-size:18px;color:var(--acc2)">${wrCount(d.totalSpent, 'money')}</b></div></div>
+    <div class="wr-badge wr-rise" style="--i:5">Perfil: ${esc(d.pTitle)}</div>`;
+}
+
+function wrListHtml(d, mode) {
+  const isV = mode === 1;
+  const items = isV ? d.allV : d.allA;
+  const rows = items.map((r, i) => {
+    if (isV) {
+      const v = state.vinyls.find(x => x.id === r.id);
+      return `<div class="wr-row"><span class="rk">#${i + 1}</span>${wrCov(v?.cover_image, false)}<div class="wr-row-t"><b>${esc(v?.title || 'Vinilo')}</b><small>${esc(v?.artist || '-')}</small></div><span class="pl">${r.plays} plays · ${wrFmtDur(r.mins)}</span></div>`;
+    }
+    return `<div class="wr-row"><span class="rk">#${i + 1}</span>${wrArtistThumb(r.name)}<div class="wr-row-t"><b>${esc(r.name)}</b></div><span class="pl">${r.plays} plays · ${wrFmtDur(r.mins)}</span></div>`;
+  }).join('');
+  return `<div class="wr-list-top"><button type="button" id="wr-back">&lt; Volver</button><b>${isV ? `Todos los vinilos de ${d.year} (${items.length})` : `Todos los artistas de ${d.year} (${items.length})`}</b></div>
+    <div class="wr-list-scroll">${rows}</div>`;
+}
+
+function wrAnimateCounts(rootEl) {
+  const els = rootEl.querySelectorAll('[data-count]');
+  if (!els.length) return;
+  const t0 = performance.now(), D = 1300;
+  const fmt = { int: v => String(Math.round(v)), dur: v => wrFmtDur(v), money: v => fmtMoney(v) };
+  const tick = (now) => {
+    const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3);
+    els.forEach(el => { el.textContent = (fmt[el.dataset.fmt] || fmt.int)(Number(el.dataset.count) * e); });
+    if (k < 1 && rootEl.isConnected) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+/* ---- Exportación PNG (720x960) con el mismo diseño que la versión de escritorio ---- */
+function wrRawCover(path) {
+  return coverUrl(path).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+}
+function wrLoadImg(src) {
+  return new Promise(res => {
+    if (!src) return res(null);
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => res(im);
+    im.onerror = () => res(null);
+    im.src = src;
+  });
+}
+
+async function wrBuildCanvas(d, idx, useImages) {
+  const W = 720, H = 960, sc = 1.5;
+  const th = WR_THEMES[idx];
+  const acc = th.acc.join(','), acc2 = th.acc2.join(',');
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const vOf = (id) => state.vinyls.find(v => v.id === id);
+
+  const imgs = {};
+  if (useImages) {
+    const jobs = [];
+    const want = (key, path) => { if (path) jobs.push(wrLoadImg(wrRawCover(path)).then(im => { imgs[key] = im; })); };
+    d.topV.forEach(r => want('v' + r.id, vOf(r.id)?.cover_image));
+    d.topA.forEach(r => want('a' + r.name, state.artistImages[r.name.toLowerCase()]));
+    if (d.bestVal) want('v' + d.bestVal.id, d.bestVal.cover);
+    await Promise.all(jobs);
+  }
+
+  const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, th.top); grad.addColorStop(1, th.bot);
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  const orb = (x, y, r, col) => { const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, `rgba(${col},0.22)`); rg.addColorStop(1, `rgba(${col},0)`); g.fillStyle = rg; g.fillRect(0, 0, W, H); };
+  orb(W * 0.92, H * 0.08, W * 0.45, acc); orb(W * 0.06, H * 0.88, W * 0.55, acc2);
+  g.strokeStyle = `rgba(${acc},0.16)`; g.lineWidth = 2; g.beginPath(); g.arc(W * 0.85, H * 0.8, W * 0.22, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = `rgba(${acc},0.35)`; g.lineWidth = 3; g.strokeRect(1.5, 1.5, W - 3, H - 3);
+
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  const box = (x, y, w, h, r, fill, stroke) => { rr(x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = 2; g.stroke(); } };
+  const T = (s, x, y, size, color, o = {}) => {
+    g.font = `${o.bold ? '700' : '400'} ${size}px Inter, -apple-system, "Segoe UI", sans-serif`;
+    g.fillStyle = color; g.textBaseline = 'top'; g.textAlign = o.right ? 'right' : (o.center ? 'center' : 'left');
+    let str = String(s ?? '');
+    if (o.maxW && g.measureText(str).width > o.maxW) {
+      while (str.length > 1 && g.measureText(str + '…').width > o.maxW) str = str.slice(0, -1);
+      str += '…';
+    }
+    g.fillText(str, x, y);
+  };
+  const pic = (im, x, y, w, h, round) => {
+    g.save();
+    if (round) { g.beginPath(); g.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2); g.closePath(); } else rr(x, y, w, h, 9);
+    g.clip();
+    if (im) {
+      const side = Math.min(im.width, im.height);
+      g.drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, x, y, w, h);
+    } else {
+      g.fillStyle = '#20202c'; g.fillRect(x, y, w, h);
+      g.fillStyle = `rgb(${acc})`; g.beginPath(); g.arc(x + w / 2, y + h / 2, w * 0.3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#10101a'; g.beginPath(); g.arc(x + w / 2, y + h / 2, w * 0.09, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+    g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 1.5;
+    if (round) { g.beginPath(); g.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2); g.stroke(); } else { rr(x, y, w, h, 9); g.stroke(); }
+  };
+  const initial = (name, x, y, w) => {
+    g.fillStyle = `rgb(${acc})`; g.beginPath(); g.arc(x + w / 2, y + w / 2, w / 2, 0, Math.PI * 2); g.fill();
+    T((name || '?').charAt(0).toUpperCase(), x + w / 2, y + w * 0.26, w * 0.48, '#140812', { bold: true, center: true });
+  };
+
+  const px = 28, pw = W - 56;
+  let py = 24;
+  T(`VINYL WRAPPED ${d.year}`, px, py, 13 * sc, `rgb(${acc})`, { bold: true });
+  T('VINYL VAULT', px + pw, py, 11.5 * sc, 'rgba(255,255,255,0.5)', { right: true });
+  py += 26 * sc;
+  const WHITE = '#ffffff';
+
+  if (idx === 0) {
+    T('Tu año en vinilos', px, py, 24 * sc, WHITE, { bold: true }); py += 34 * sc;
+    T('Cada giro, cada disco y cada momento analógico.', px, py, 12 * sc, 'rgba(210,210,230,0.86)'); py += 30 * sc;
+    const bw = (pw - 14 * sc) / 2, bh = 86 * sc;
+    const kl = ['ESCUCHAS TOTALES', 'TIEMPO GIRANDO', 'DISCOS DISTINTOS', 'ARTISTAS DISTINTOS'];
+    const kv = [d.totalPlays, wrFmtDur(d.totalMins), d.uniqueV, d.uniqueA];
+    kl.forEach((l, i) => {
+      const bx = px + (i % 2) * (bw + 14 * sc), by = py + Math.floor(i / 2) * (bh + 12 * sc);
+      box(bx, by, bw, bh, 18, 'rgba(255,255,255,0.075)', `rgba(${acc},0.32)`);
+      T(l, bx + 14 * sc, by + 14 * sc, 10 * sc, 'rgba(200,205,225,0.85)', { bold: true });
+      T(kv[i], bx + 14 * sc, by + 36 * sc, 24 * sc, i % 2 === 0 ? `rgb(${acc})` : `rgb(${acc2})`, { bold: true, maxW: bw - 24 * sc });
+    });
+    py += 2 * bh + 28 * sc;
+    const ph = H - py - 46 * sc;
+    box(px, py, pw, ph, 18, `rgba(${acc2},0.11)`, `rgba(${acc2},0.5)`);
+    T('TU PERSONALIDAD SONORA', px + 16 * sc, py + 14 * sc, 10.5 * sc, `rgb(${acc2})`, { bold: true });
+    T(d.pTitle, px + 16 * sc, py + 34 * sc, 20 * sc, WHITE, { bold: true });
+    T(d.pDesc, px + 16 * sc, py + 64 * sc, 11.5 * sc, 'rgba(225,225,240,0.9)', { maxW: pw - 32 * sc });
+  } else if (idx === 1) {
+    T('Tu Top 5 Vinilos', px, py, 24 * sc, WHITE, { bold: true }); py += 32 * sc;
+    T('Los discos que más hicieron girar tu aguja.', px, py, 12 * sc, 'rgba(200,225,235,0.84)'); py += 26 * sc;
+    if (!d.topV.length) T('Sin reproducciones registradas en este año', W / 2, H / 2, 14 * sc, 'rgba(160,170,190,0.9)', { center: true });
+    else {
+      const h = d.topV[0], hv = vOf(h.id), hh = 104 * sc;
+      box(px, py, pw, hh, 20, 'rgba(255,255,255,0.09)', `rgb(${acc})`);
+      pic(imgs['v' + h.id], px + 12 * sc, py + 12 * sc, 80 * sc, 80 * sc, false);
+      const tx = px + 24 * sc + 80 * sc, tw = pw - (36 * sc + 80 * sc);
+      T('#1  EL REY DEL PLATO', tx, py + 12 * sc, 10.5 * sc, `rgb(${acc})`, { bold: true });
+      T(hv?.title || 'Vinilo', tx, py + 30 * sc, 16 * sc, WHITE, { bold: true, maxW: tw });
+      T(hv?.artist || '-', tx, py + 52 * sc, 12.5 * sc, 'rgba(200,220,230,0.88)', { maxW: tw });
+      T(`${h.plays} escuchas  ·  ${wrFmtDur(h.mins)}`, tx, py + 74 * sc, 12 * sc, `rgb(${acc2})`, { bold: true, maxW: tw });
+      py += hh + 12 * sc;
+      d.topV.slice(1).forEach((r, k) => {
+        const v = vOf(r.id), rh = 54 * sc;
+        box(px, py, pw, rh, 14, 'rgba(255,255,255,0.055)');
+        T(`#${k + 2}`, px + 12 * sc, py + 18 * sc, 14 * sc, `rgb(${acc})`, { bold: true });
+        pic(imgs['v' + r.id], px + 42 * sc, py + 9 * sc, 36 * sc, 36 * sc, false);
+        const rx = px + 52 * sc + 36 * sc, rw = pw - 130 * sc - 36 * sc;
+        T(v?.title || 'Vinilo', rx, py + 9 * sc, 13 * sc, WHITE, { bold: true, maxW: rw });
+        T(v?.artist || '-', rx, py + 29 * sc, 11 * sc, 'rgba(190,205,215,0.8)', { maxW: rw });
+        T(`${r.plays} plays`, px + pw - 12 * sc, py + 19 * sc, 12.5 * sc, `rgb(${acc2})`, { bold: true, right: true });
+        py += rh + 8 * sc;
+      });
+    }
+  } else if (idx === 2) {
+    T('Tus Top 5 Artistas', px, py, 24 * sc, WHITE, { bold: true }); py += 32 * sc;
+    T('Las voces y bandas que definieron tu año.', px, py, 12 * sc, 'rgba(235,205,215,0.84)'); py += 26 * sc;
+    if (!d.topA.length) T('Sin artistas escuchados en este año', W / 2, H / 2, 14 * sc, 'rgba(160,170,190,0.9)', { center: true });
+    else {
+      const h = d.topA[0], hh = 98 * sc, asz = 74 * sc;
+      box(px, py, pw, hh, 20, 'rgba(255,255,255,0.09)', `rgb(${acc})`);
+      if (imgs['a' + h.name]) pic(imgs['a' + h.name], px + 14 * sc, py + 12 * sc, asz, asz, true); else initial(h.name, px + 14 * sc, py + 12 * sc, asz);
+      const tx = px + 26 * sc + asz, tw = pw - (26 * sc + asz) - 14 * sc;
+      const pct = d.totalPlays > 0 ? Math.round(h.plays * 100 / d.totalPlays) : 0;
+      T('#1  ARTISTA DEL AÑO', tx, py + 12 * sc, 10.5 * sc, `rgb(${acc})`, { bold: true });
+      T(h.name, tx, py + 32 * sc, 18 * sc, WHITE, { bold: true, maxW: tw });
+      T(`${h.plays} escuchas (${pct}% del año)  ·  ${wrFmtDur(h.mins)}`, tx, py + 62 * sc, 12 * sc, `rgb(${acc2})`, { bold: true, maxW: tw });
+      py += hh + 12 * sc;
+      const maxP = h.plays || 1;
+      d.topA.slice(1).forEach((r, k) => {
+        const rh = 54 * sc, msz = 34 * sc;
+        box(px, py, pw, rh, 14, 'rgba(255,255,255,0.055)');
+        T(`#${k + 2}`, px + 12 * sc, py + 17 * sc, 14 * sc, `rgb(${acc})`, { bold: true });
+        if (imgs['a' + r.name]) pic(imgs['a' + r.name], px + 42 * sc, py + 10 * sc, msz, msz, true); else initial(r.name, px + 42 * sc, py + 10 * sc, msz);
+        const rx = px + 52 * sc + msz;
+        T(r.name, rx, py + 9 * sc, 13.5 * sc, WHITE, { bold: true, maxW: pw - 135 * sc - msz });
+        T(`${r.plays} plays`, px + pw - 12 * sc, py + 10 * sc, 12.5 * sc, `rgb(${acc2})`, { bold: true, right: true });
+        const fw = pw - 66 * sc - msz;
+        box(rx, py + 34 * sc, fw, 6 * sc, 3, 'rgba(255,255,255,0.09)');
+        box(rx, py + 34 * sc, Math.max(6, fw * r.plays / maxP), 6 * sc, 3, `rgb(${acc})`);
+        py += rh + 8 * sc;
+      });
+    }
+  } else if (idx === 3) {
+    T('Ritmo Mensual y Hábitos', px, py, 24 * sc, WHITE, { bold: true }); py += 32 * sc;
+    T(`Tu mes más intenso: ${MONTHS_ES[d.bestMonth]} (${d.monthPlays[d.bestMonth]} escuchas)`, px, py, 12 * sc, `rgb(${acc2})`); py += 28 * sc;
+    const ch = 154 * sc;
+    box(px, py, pw, ch, 16, 'rgba(255,255,255,0.055)');
+    const maxM = Math.max(1, ...d.monthPlays), slot = (pw - 28 * sc) / 12, maxBh = ch - 46 * sc, baseY = py + ch - 24 * sc;
+    const MON = ['E', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+    d.monthPlays.forEach((cnt, m) => {
+      const bx = px + 14 * sc + m * slot + slot * 0.18, bw = slot * 0.64;
+      let bh = (cnt / maxM) * maxBh; if (cnt > 0 && bh < 5 * sc) bh = 5 * sc;
+      box(bx, baseY - bh, bw, Math.max(bh, 2), 5, m === d.bestMonth && cnt > 0 ? `rgb(${acc2})` : `rgb(${acc})`);
+      T(MON[m], bx + bw / 2, baseY + 4 * sc, 10 * sc, 'rgba(200,210,230,0.85)', { center: true });
+    });
+    py += ch + 16 * sc;
+    [['DÍA DE LA SEMANA FAVORITO', `${WR_WDAY[d.bestWd]} (${d.weekdayPlays[d.bestWd]} plays)`],
+     ['FRANJA HORARIA FAVORITA', WR_TOD[d.bestTod]],
+     ['DÍA RÉCORD DE ESCUCHAS', d.bestDayPlays > 0 ? `${d.bestDay} (${d.bestDayPlays} plays)` : 'Sin registros']].forEach(([k, v]) => {
+      const hh = 56 * sc;
+      box(px, py, pw, hh, 14, 'rgba(255,255,255,0.055)');
+      T(k, px + 14 * sc, py + 10 * sc, 10 * sc, `rgb(${acc})`, { bold: true });
+      T(v, px + 14 * sc, py + 28 * sc, 15 * sc, WHITE, { bold: true, maxW: pw - 28 * sc });
+      py += hh + 10 * sc;
+    });
+  } else if (idx === 4) {
+    T('Inversión y Tesoros', px, py, 24 * sc, WHITE, { bold: true }); py += 32 * sc;
+    T('Lo que creció tu colección este año.', px, py, 12 * sc, 'rgba(200,235,215,0.84)'); py += 28 * sc;
+    const bw = (pw - 14 * sc) / 2, bh = 82 * sc;
+    const kl = ['INVERSIÓN TOTAL', 'VINILOS AÑADIDOS', 'PRECIO MEDIO / LP', 'COSTE POR ESCUCHA'];
+    const kv = [fmtMoney(d.totalSpent), `${d.boughtCount} (${fmtMoney(d.spentVinyls)})`, fmtMoney(d.avgPrice), fmtMoney(d.costPerPlay)];
+    kl.forEach((l, i) => {
+      const bx = px + (i % 2) * (bw + 14 * sc), by = py + Math.floor(i / 2) * (bh + 12 * sc);
+      box(bx, by, bw, bh, 18, 'rgba(255,255,255,0.075)', `rgba(${acc},0.32)`);
+      T(l, bx + 14 * sc, by + 12 * sc, 10 * sc, 'rgba(205,225,215,0.85)', { bold: true });
+      T(kv[i], bx + 14 * sc, by + 34 * sc, 20 * sc, i % 2 === 0 ? `rgb(${acc})` : `rgb(${acc2})`, { bold: true, maxW: bw - 24 * sc });
+    });
+    py += 2 * bh + 22 * sc;
+    T(`En equipo y agujas: ${fmtMoney(d.spentDevices + d.spentStylus)}`, px, py, 12 * sc, 'rgba(200,230,215,0.8)'); py += 24 * sc;
+    if (d.bestVal) {
+      const jh = 96 * sc, csz = 70 * sc;
+      box(px, py, pw, jh, 20, 'rgba(255,255,255,0.08)', `rgb(${acc})`);
+      pic(imgs['v' + d.bestVal.id], px + 12 * sc, py + 13 * sc, csz, csz, false);
+      const tx = px + 24 * sc + csz, tw = pw - (36 * sc + csz);
+      T('JOYA MÁS VALIOSA DEL AÑO', tx, py + 12 * sc, 10.5 * sc, `rgb(${acc})`, { bold: true });
+      T(d.bestVal.title, tx, py + 30 * sc, 15 * sc, WHITE, { bold: true, maxW: tw });
+      T(d.bestVal.artist || '-', tx, py + 50 * sc, 12 * sc, 'rgba(200,220,210,0.86)', { maxW: tw });
+      T(fmtMoney(d.bestVal.price), tx, py + 68 * sc, 13.5 * sc, `rgb(${acc2})`, { bold: true });
+    }
+  } else {
+    T('Tu Resumen Compartible', px, py, 22 * sc, WHITE, { bold: true }); py += 34 * sc;
+    const csz = 132 * sc, v1 = d.topV[0] ? vOf(d.topV[0].id) : null;
+    pic(d.topV[0] ? imgs['v' + d.topV[0].id] : null, (W - csz) / 2, py, csz, csz, false);
+    py += csz + 18 * sc;
+    const hw = (pw - 16 * sc) / 2;
+    T('VINILO #1', px, py, 10 * sc, `rgb(${acc})`, { bold: true });
+    T('ARTISTA #1', px + hw + 16 * sc, py, 10 * sc, `rgb(${acc2})`, { bold: true });
+    py += 16 * sc;
+    T(v1?.title || '-', px, py, 14.5 * sc, WHITE, { bold: true, maxW: hw });
+    T(d.topA[0]?.name || '-', px + hw + 16 * sc, py, 14.5 * sc, WHITE, { bold: true, maxW: hw });
+    py += 34 * sc;
+    g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(px, py, pw, 1.5);
+    py += 16 * sc;
+    const sl = ['ESCUCHAS', 'TIEMPO TOTAL', 'MES TOP', 'INVERTIDO'];
+    const sv = [String(d.totalPlays), wrFmtDur(d.totalMins), MONTHS_ES[d.bestMonth], fmtMoney(d.totalSpent)];
+    sl.forEach((l, i) => {
+      const sx = px + (i % 2) * (hw + 16 * sc), sy = py + Math.floor(i / 2) * (54 * sc);
+      T(l, sx, sy, 10 * sc, 'rgba(180,185,205,0.85)', { bold: true });
+      T(sv[i], sx, sy + 16 * sc, 18 * sc, i % 2 === 0 ? `rgb(${acc})` : `rgb(${acc2})`, { bold: true, maxW: hw });
+    });
+    py += 116 * sc;
+    box(px, py, pw, 36 * sc, 14, `rgba(${acc},0.16)`);
+    T(`Perfil: ${d.pTitle}`, W / 2, py + 9 * sc, 13.5 * sc, WHITE, { bold: true, center: true });
+  }
+
+  T(`vinyl-vault · ${d.year}`, px, H - 26 * sc, 10.5 * sc, 'rgba(255,255,255,0.45)');
+  return c;
+}
+
+async function wrExportPng(d, idx) {
+  let canvas = await wrBuildCanvas(d, idx, true);
+  let url;
+  try { url = canvas.toDataURL('image/png'); }
+  catch (_) { canvas = await wrBuildCanvas(d, idx, false); url = canvas.toDataURL('image/png'); }
+  const a = document.createElement('a');
+  a.download = `vinyl_wrapped_${d.year}_${idx + 1}.png`;
+  a.href = url; a.click();
+}
+
+function openWrappedModal(year) {
+  const d = wrComputeData(year);
+  let listMode = 0; // 0 = slide, 1 = todos los vinilos, 2 = todos los artistas
+
+  const render = () => {
+    const idx = Math.min(Math.max(state.wrappedSlide, 0), WR_SLIDES - 1);
     const root = document.getElementById('modal-root');
+    const themeIdx = listMode === 1 ? 1 : listMode === 2 ? 2 : idx;
+    const tt = WR_THEMES[themeIdx];
     root.innerHTML = `<div class="modal-backdrop" id="md-bg">
       <div class="wr-modal">
-        <button class="modal-close" id="wr-x" style="top:12px;right:12px">×</button>
-        <div class="wr-bars">${slides.map((_, i) => `<div class="${i <= state.wrappedSlide ? 'done' : ''}" data-ws="${i}"></div>`).join('')}</div>
-        <div class="wr-stage wr-anim" style="background:${s.bg}">
-          <div>
-            <div style="font-size:11px;font-weight:800;color:#1ed760;letter-spacing:.06em;margin-bottom:8px">VINYL WRAPPED ${year}</div>
-            <h2 style="font-size:26px;margin-bottom:16px">${s.title}</h2>
-            ${s.body}
+        <button class="modal-close" id="wr-x" style="top:10px;right:10px">×</button>
+        <div class="wr-bars">${Array.from({ length: WR_SLIDES }, (_, i) => `<div class="${i < idx ? 'done' : (i === idx ? 'done cur' : '')}" data-ws="${i}"></div>`).join('')}</div>
+        <div class="wr-stage" id="wr-stage" style="background:linear-gradient(155deg,${tt.top},${tt.bot});--acc:rgb(${tt.acc});--acc2:rgb(${tt.acc2});--acc-rgb:${tt.acc};--acc2-rgb:${tt.acc2}">
+          <div class="wr-orb o1"></div><div class="wr-orb o2"></div><div class="wr-ring"></div>
+          <div class="wr-inner">
+            <div class="wr-hdr"><span>VINYL WRAPPED ${year}</span><span>VINYL VAULT</span></div>
+            ${listMode ? wrListHtml(d, listMode) : wrSlideHtml(d, idx)}
+            <div class="wr-foot">vinyl-vault · ${year} · Datos congelados al 21 dic</div>
           </div>
-          <div style="font-size:11px;opacity:.6">vinyl-vault · ${year} · Datos congelados al 21 dic</div>
         </div>
-        <div style="display:flex;gap:8px;margin-top:12px">
-          <button id="wr-prev" class="btn btn-sm" style="flex:1">&lt; Anterior</button>
-          <button id="wr-png" class="btn btn-sm btn-green" style="flex:1">Descargar PNG</button>
-          <button id="wr-next" class="btn btn-sm btn-primary" style="flex:1">${state.wrappedSlide === slides.length - 1 ? 'Cerrar' : 'Siguiente &gt;'}</button>
+        <div class="wr-nav">
+          <button id="wr-prev" class="btn btn-sm" style="${idx === 0 ? 'opacity:.45' : ''}">&lt; Anterior</button>
+          <button id="wr-png" class="btn btn-sm btn-green">Descargar PNG</button>
+          <button id="wr-next" class="btn btn-sm ${idx === WR_SLIDES - 1 ? 'btn-danger' : 'btn-primary'}">${idx === WR_SLIDES - 1 ? 'Cerrar' : 'Siguiente &gt;'}</button>
         </div>
       </div>
     </div>`;
+
+    const go = (n) => { state.wrappedSlide = n; listMode = 0; render(); };
     document.getElementById('wr-x').onclick = closeModal;
-    root.querySelectorAll('[data-ws]').forEach(el => el.onclick = () => { state.wrappedSlide = Number(el.dataset.ws); renderSlide(); });
-    document.getElementById('wr-prev').onclick = () => { if (state.wrappedSlide > 0) { state.wrappedSlide--; renderSlide(); } };
-    document.getElementById('wr-next').onclick = () => { if (state.wrappedSlide < slides.length - 1) { state.wrappedSlide++; renderSlide(); } else closeModal(); };
+    root.querySelectorAll('[data-ws]').forEach(el => el.onclick = () => go(Number(el.dataset.ws)));
+    document.getElementById('wr-prev').onclick = () => { if (idx > 0) go(idx - 1); };
+    document.getElementById('wr-next').onclick = () => { if (idx < WR_SLIDES - 1) go(idx + 1); else closeModal(); };
     const bAllV = document.getElementById('wr-all-v');
-    if (bAllV) bAllV.onclick = () => alert(allV.map(([id, c], i) => `#${i + 1} ${state.vinyls.find(x => x.id === Number(id))?.title || 'Vinilo'} (${c})`).join('\n'));
+    if (bAllV) bAllV.onclick = () => { listMode = 1; render(); };
     const bAllA = document.getElementById('wr-all-a');
-    if (bAllA) bAllA.onclick = () => alert(allA.map(([n, c], i) => `#${i + 1} ${n} (${c})`).join('\n'));
-    document.getElementById('wr-png').onclick = () => {
-      const c = document.createElement('canvas'); c.width = 720; c.height = 960;
-      const g = c.getContext('2d');
-      const gr = g.createLinearGradient(0, 0, 0, 960); gr.addColorStop(0, '#200c44'); gr.addColorStop(1, '#0e061e');
-      g.fillStyle = gr; g.fillRect(0, 0, 720, 960);
-      g.fillStyle = '#1ed760'; g.font = 'bold 26px sans-serif'; g.fillText(`VINYL WRAPPED ${year}`, 48, 80);
-      g.fillStyle = '#ffffff'; g.font = 'bold 46px sans-serif'; g.fillText(s.title, 48, 154);
-      g.fillStyle = '#cbd5e1'; g.font = '26px sans-serif'; g.fillText(s.sub || '', 48, 224);
-      g.fillStyle = 'rgba(255,255,255,0.45)'; g.font = '20px sans-serif'; g.fillText(`Vinyl Vault · ${year}`, 48, 910);
-      const a = document.createElement('a'); a.download = `vinyl_wrapped_${year}_${state.wrappedSlide + 1}.png`; a.href = c.toDataURL('image/png'); a.click();
+    if (bAllA) bAllA.onclick = () => { listMode = 2; render(); };
+    const bBack = document.getElementById('wr-back');
+    if (bBack) bBack.onclick = () => { listMode = 0; render(); };
+    document.getElementById('wr-png').onclick = async () => {
+      try { await wrExportPng(d, idx); showToast('Wrapped exportado como PNG'); }
+      catch (e) { showToast('No se pudo exportar la imagen'); }
+    };
+
+    wrAnimateCounts(document.getElementById('wr-stage'));
+    if (window.VVFx) VVFx.attach(document.getElementById('wr-stage'), 'panel-full');
+
+    window.__wrKeyFn = (e) => {
+      if (!document.getElementById('wr-stage')) { window.__wrKeyFn = null; return; }
+      if (e.key === 'ArrowRight' && idx < WR_SLIDES - 1) go(idx + 1);
+      else if (e.key === 'ArrowLeft' && idx > 0) go(idx - 1);
+      else if (e.key === 'Escape') { if (listMode) { listMode = 0; render(); } else closeModal(); }
     };
   };
+
+  if (!window.__wrKeyBound) {
+    window.__wrKeyBound = true;
+    document.addEventListener('keydown', (e) => { if (window.__wrKeyFn) window.__wrKeyFn(e); });
+  }
   state.wrappedSlide = 0;
-  renderSlide();
+  render();
 }
 
 // Start the application once both app.js and pages.js are loaded

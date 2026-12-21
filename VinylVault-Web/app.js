@@ -1164,6 +1164,38 @@ function applySyncedSettingsAndDerived() {
     }
   }
 
+  // Sincronizar filtros y vistas por defecto desde Supabase app_settings
+  const firstDefaultsSync = !state._defaultsSynced;
+  if (state.settings.def_coll_status_mask !== undefined) {
+    localStorage.setItem('vv_def_coll_mask', state.settings.def_coll_status_mask);
+    if (firstDefaultsSync) state.collStatusMask = Number(state.settings.def_coll_status_mask) || ((1 << 0) | (1 << 1));
+  }
+  if (state.settings.web_def_coll_sort !== undefined) {
+    localStorage.setItem('vv_def_coll_sort', state.settings.web_def_coll_sort);
+    if (firstDefaultsSync) state.sortBy = state.settings.web_def_coll_sort || 'title';
+  }
+  if (state.settings.def_coll_sort_inverted !== undefined) {
+    localStorage.setItem('vv_def_coll_inv', state.settings.def_coll_sort_inverted === '1' ? '1' : '0');
+    if (firstDefaultsSync) state.sortInv = state.settings.def_coll_sort_inverted === '1';
+  }
+  if (state.settings.web_def_card_badge !== undefined) {
+    localStorage.setItem('vv_card_badge', state.settings.web_def_card_badge);
+    state.cardBadge = state.settings.web_def_card_badge || 'none';
+  }
+  if (state.settings.def_wish_filter_mask !== undefined) {
+    localStorage.setItem('vv_def_wish_mask', state.settings.def_wish_filter_mask);
+    if (firstDefaultsSync) state.wishFilterMask = Number(state.settings.def_wish_filter_mask) || 0b1111;
+  }
+  if (state.settings.web_def_wish_sort !== undefined) {
+    localStorage.setItem('vv_def_wish_sort', state.settings.web_def_wish_sort);
+    if (firstDefaultsSync) state.wishSortBy = state.settings.web_def_wish_sort || 'priority';
+  }
+  if (state.settings.def_wish_sort_inverted !== undefined) {
+    localStorage.setItem('vv_def_wish_inv', state.settings.def_wish_sort_inverted === '1' ? '1' : '0');
+    if (firstDefaultsSync) state.wishSortInv = state.settings.def_wish_sort_inverted === '1';
+  }
+  state._defaultsSynced = true;
+
   if (!state.dispDirty) {
     state.dispDraft = {
       units: JSON.parse(JSON.stringify(state.storageUnits)),
@@ -1185,9 +1217,11 @@ function applySyncedSettingsAndDerived() {
 }
 
 function applyHiddenVisibility() {
-  if (!state.allVinyls.length && state.vinyls.length) state.allVinyls = state.vinyls;
-  if (!state.allPlays.length && state.plays.length) state.allPlays = state.plays;
-  if (!state.allStorageItems.length && state.storageItems.length) state.allStorageItems = state.storageItems;
+  if (state.demoMode || state.isDemo) {
+    if (!state.allVinyls.length && state.vinyls.length) state.allVinyls = state.vinyls;
+    if (!state.allPlays.length && state.plays.length) state.allPlays = state.plays;
+    if (!state.allStorageItems.length && state.storageItems.length) state.allStorageItems = state.storageItems;
+  }
   const rawV = state.allVinyls || [];
   const rawP = state.allPlays || [];
   const rawS = state.allStorageItems || [];
