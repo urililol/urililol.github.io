@@ -545,50 +545,113 @@
 
   /**
    * Predice la trayectoria futura (estilo KSP) usando RK4 con gravedad opcional de la Luna
+   * y aplicando encendidos programados pendientes para previsualizar nodos de maniobra.
    */
-  function predictTrajectory(state, simTime, durationSec, stepSec, body, options, moonInitPhase) {
+  function predictTrajectory(state, simTime, durationSec, stepSec, body, options, moonInitPhase, plannedSteps) {
     const points = [];
+    const pointTimes = [];
+    const pointStates = [];
+    const burnMarkers = [];
     let cur = { r: state.r.slice(), v: state.v.slice() };
     let t = simTime;
-    const steps = Math.max(1, Math.min(260, Math.floor(durationSec / stepSec)));
+    const steps = Math.max(1, Math.min(280, Math.floor(durationSec / stepSec)));
     let minMoonDist = Infinity;
     let closestTime = simTime;
+    let closestPoint = null;
     const useMoon = options && options.useMoon;
 
+    const pending = Array.isArray(plannedSteps)
+      ? plannedSteps.filter((s) => s.status === "pending").map((s) => ({ step: s, applied: false }))
+      : [];
+    let prevVrEarth = vecDot(cur.r, cur.v);
+
     points.push(cur.r.slice());
+    pointTimes.push(t);
+    pointStates.push({ r: cur.r.slice(), v: cur.v.slice() });
+
     for (let k = 0; k < steps; k++) {
       const sub = 4;
       const h = stepSec / sub;
       for (let s = 0; s < sub; s++) {
+        const ms = useMoon ? getMoonState(t + h * 0.5, moonInitPhase) : null;
         const opts = {
           useJ2: options.useJ2,
           useDrag: false,
           j2Scale: options.j2Scale || 1,
-          moonState: useMoon ? getMoonState(t + h * 0.5, moonInitPhase) : null
+          moonState: ms
         };
         cur = propagateRK4(cur, h, body, opts);
         t += h;
+
+        const vrEarth = vecDot(cur.r, cur.v);
+
+        // Aplicar encendidos programados durante la predicción (estilo nodo KSP)
+        for (const item of pending) {
+          if (item.applied) continue;
+          const st = item.step;
+          if (st.trigger === "ground_ascent" || st.trigger === "lunar_land") continue;
+          let fire = false;
+          if (st.trigger === "time" && t >= st.triggerVal && st.triggerVal >= simTime) fire = true;
+          else if ((st.trigger === "ap" || st.trigger === "auto_circ") && prevVrEarth > 0 && vrEarth <= 0) fire = true;
+          else if (st.trigger === "pe" && prevVrEarth < 0 && vrEarth >= 0) fire = true;
+
+          if (fire) {
+            let dPro = 0, dNorm = 0, dRad = 0;
+            let totalDvMs = st.dv || 0;
+            if (st.trigger === "auto_circ") {
+              const rMag = vecNorm(cur.r);
+              const vMag = vecNorm(cur.v);
+              const vCirc = Math.sqrt(body.mu / Math.max(rMag, 1));
+              dPro = vCirc - vMag;
+              totalDvMs = Math.abs(dPro) * 1000;
+            } else if (st.dir === "custom3d") {
+              dPro = (st.dvPro || 0) / 1000;
+              dNorm = (st.dvNorm || 0) / 1000;
+              dRad = (st.dvRad || 0) / 1000;
+              totalDvMs = Math.sqrt((st.dvPro || 0) ** 2 + (st.dvNorm || 0) ** 2 + (st.dvRad || 0) ** 2);
+            } else if ((st.dv || 0) > 0) {
+              const dvKm = st.dv / 1000;
+              dPro = st.dir === "prograde" ? dvKm : st.dir === "retrograde" ? -dvKm : 0;
+              dNorm = st.dir === "normal" ? dvKm : st.dir === "antinormal" ? -dvKm : 0;
+              dRad = st.dir === "radialout" ? dvKm : st.dir === "radialin" ? -dvKm : 0;
+            }
+            if (totalDvMs > 0.1) {
+              cur = applyImpulsiveBurn(cur, dPro, dNorm, dRad);
+            }
+            burnMarkers.push({ id: st.id, name: st.name, dv: Math.round(totalDvMs), r: cur.r.slice(), t });
+            item.applied = true;
+          }
+        }
+        prevVrEarth = vrEarth;
+
         const rMag = vecNorm(cur.r);
         if (rMag < body.radius * 0.99) {
           points.push(cur.r.slice());
-          return { points, minMoonDist, closestTime, hitBody: true };
+          pointTimes.push(t);
+          pointStates.push({ r: cur.r.slice(), v: cur.v.slice() });
+          return { points, pointTimes, pointStates, minMoonDist, closestTime, closestPoint, burnMarkers, hitBody: true };
         }
         if (useMoon) {
-          const ms = getMoonState(t, moonInitPhase);
-          const dM = vecNorm(vecSub(cur.r, ms.r));
+          const msNow = getMoonState(t, moonInitPhase);
+          const dM = vecNorm(vecSub(cur.r, msNow.r));
           if (dM < minMoonDist) {
             minMoonDist = dM;
             closestTime = t;
+            closestPoint = cur.r.slice();
           }
           if (dM < MOON_SYSTEM.radius * 0.99) {
             points.push(cur.r.slice());
-            return { points, minMoonDist, closestTime, hitMoon: true };
+            pointTimes.push(t);
+            pointStates.push({ r: cur.r.slice(), v: cur.v.slice() });
+            return { points, pointTimes, pointStates, minMoonDist, closestTime, closestPoint, burnMarkers, hitMoon: true };
           }
         }
       }
       points.push(cur.r.slice());
+      pointTimes.push(t);
+      pointStates.push({ r: cur.r.slice(), v: cur.v.slice() });
     }
-    return { points, minMoonDist, closestTime, hitBody: false, hitMoon: false };
+    return { points, pointTimes, pointStates, minMoonDist, closestTime, closestPoint, burnMarkers, hitBody: false, hitMoon: false };
   }
 
   /**

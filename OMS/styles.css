@@ -189,26 +189,28 @@ html, body {
   top: 10px;
   left: 10px;
   right: 10px;
-  height: 48px;
+  height: 46px;
   z-index: 10;
   border-radius: var(--radius);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 14px;
-  overflow-x: auto;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  overflow: hidden;
+  flex-wrap: nowrap;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   flex-shrink: 0;
 }
 
 .brand-dot {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   background: var(--cyan);
   box-shadow: 0 0 10px var(--cyan);
@@ -227,56 +229,96 @@ html, body {
 }
 
 .brand-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
 .brand-sub {
-  font-size: 9px;
+  font-size: 8.5px;
   color: var(--text-muted);
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
 }
 
 .top-divider {
   width: 1px;
-  height: 24px;
+  height: 22px;
   background: var(--border-subtle);
   flex-shrink: 0;
+  margin: 0 1px;
 }
 
 .mission-clock {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  min-width: 108px;
+  min-width: 92px;
 }
 
 .clock-label {
-  font-size: 9px;
+  font-size: 8.5px;
   color: var(--text-muted);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
 }
 
 .clock-value {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--cyan);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .playback-controls, .camera-controls, .helper-toggles, .warp-group {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .group-label {
-  font-size: 9px;
+  font-size: 8.5px;
   color: var(--text-dim);
-  letter-spacing: 0.1em;
-  margin-right: 2px;
+  letter-spacing: 0.08em;
+  margin-right: 1px;
+}
+
+/* ======================== Top-Level Mode Switcher ======================== */
+.mode-switcher {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(3, 6, 14, 0.72);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.mode-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.mode-btn:hover {
+  color: var(--text);
+}
+
+.mode-btn.active {
+  background: linear-gradient(90deg, rgba(0, 229, 255, 0.22), rgba(255, 179, 0, 0.16));
+  border-color: rgba(0, 229, 255, 0.55);
+  color: #fff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.24);
 }
 
 /* ======================== Buttons ======================== */
@@ -332,11 +374,12 @@ html, body {
 }
 
 .btn-chip {
-  padding: 4px 8px;
+  padding: 3px 6px;
   border-radius: 5px;
-  font-size: 10px;
+  font-size: 9.5px;
   font-family: var(--font-mono);
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .btn-chip:hover {
@@ -391,7 +434,7 @@ html, body {
 
 .panel-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--panel-bg-strong);
   position: sticky;
@@ -891,6 +934,192 @@ html, body {
   gap: 6px;
 }
 
+.preset-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.preset-mission {
+  padding: 8px 6px;
+  font-size: 10.5px;
+}
+
+.fuel-bar-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 5px;
+}
+
+.fuel-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ff4757 0%, #ffb300 40%, #00e676 100%);
+  transition: width 0.25s ease;
+}
+
+.fuel-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.step-inline-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.step-tweak-btn {
+  padding: 1px 5px;
+  font-size: 9px;
+  font-family: var(--font-mono);
+  border-radius: 3px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.step-tweak-btn:hover {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.flight-log-box {
+  max-height: 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.label-node {
+  border-color: rgba(255, 179, 0, 0.85);
+  color: var(--amber);
+}
+
+.label-ca {
+  border-color: rgba(0, 229, 255, 0.85);
+  color: var(--cyan);
+}
+
+.preset-ground {
+  grid-column: span 2;
+  background: linear-gradient(90deg, rgba(0, 230, 118, 0.16), rgba(255, 179, 0, 0.16));
+  border-color: rgba(0, 230, 118, 0.5);
+  color: #e6fff2;
+}
+
+.preset-ground:hover {
+  background: linear-gradient(90deg, rgba(0, 230, 118, 0.28), rgba(255, 179, 0, 0.28));
+  border-color: var(--emerald);
+  color: #fff;
+}
+
+.mission-hint {
+  font-size: 9.5px;
+  color: var(--cyan);
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px dashed rgba(0, 229, 255, 0.35);
+  border-radius: 5px;
+  padding: 4px 7px;
+  margin-bottom: 6px;
+  text-align: center;
+}
+
+.mission-step {
+  cursor: pointer;
+}
+
+.mission-step:hover {
+  border-color: rgba(0, 229, 255, 0.45);
+}
+
+/* ======================== Editor Flotante de Nodo KSP ======================== */
+.ksp-node-editor {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 390px;
+  z-index: 15;
+  border-radius: var(--radius);
+  padding: 10px 13px;
+  border-color: rgba(255, 179, 0, 0.55);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65), 0 0 18px rgba(255, 179, 0, 0.18);
+}
+
+.kne-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.kne-title-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.kne-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 8px var(--amber);
+}
+
+.kne-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--amber);
+}
+
+.kne-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+
+.kne-axes {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 9px;
+}
+
+.kne-axis-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kne-axis-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.slider-pro::-webkit-slider-thumb { background: var(--emerald); box-shadow: 0 0 8px rgba(0, 230, 118, 0.7); }
+.slider-norm::-webkit-slider-thumb { background: #a78bfa; box-shadow: 0 0 8px rgba(167, 139, 250, 0.7); }
+
+.kne-actions {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 0.9fr;
+  gap: 6px;
+}
+
 /* ======================== Physics Switches ======================== */
 .toggle-card {
   display: flex;
@@ -1091,6 +1320,12 @@ html, body {
 }
 
 /* ======================== Responsive ======================== */
+@media (max-width: 1420px) {
+  .brand-sub, .group-label { display: none; }
+  .top-bar { gap: 4px; padding: 0 8px; }
+  .btn-chip { padding: 3px 5px; font-size: 9px; }
+}
+
 @media (max-width: 1120px) {
   .left-panel { width: 270px; }
   .right-panel { width: 290px; }

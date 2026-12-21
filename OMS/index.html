@@ -43,6 +43,18 @@
 
     <div class="top-divider"></div>
 
+    <!-- Selector de Espacio de Trabajo (Simulador vs Planificador de Misiones) -->
+    <div class="mode-switcher" role="tablist" aria-label="Modo de aplicación">
+      <button id="mode-sandbox" class="mode-btn active" role="tab" aria-selected="true">
+        🛰️ Simulador
+      </button>
+      <button id="mode-mission" class="mode-btn" role="tab" aria-selected="false">
+        🚀 Misiones KSP
+      </button>
+    </div>
+
+    <div class="top-divider"></div>
+
     <div class="mission-clock">
       <span class="clock-label">T+ MET</span>
       <span id="mission-time" class="clock-value tabular">00d 00:00:00</span>
@@ -93,7 +105,6 @@
     <div class="panel-tabs">
       <button class="tab-btn active" data-tab="tab-elements">Elementos</button>
       <button class="tab-btn" data-tab="tab-maneuvers">Maniobras</button>
-      <button class="tab-btn" data-tab="tab-missions">Misiones</button>
       <button class="tab-btn" data-tab="tab-physics">Física</button>
     </div>
 
@@ -301,78 +312,7 @@
       </section>
     </div>
 
-    <!-- TAB 3: Misiones KSP -->
-    <div id="tab-missions" class="tab-content">
-      <section class="panel-section">
-        <div class="section-header">
-          <span>Misión Preprogramada</span>
-          <span class="badge-mini badge-amber">3-Cuerpos</span>
-        </div>
-        <p class="section-desc">
-          Simulación Tierra–Luna estilo KSP con esfera de influencia (SOI), predicción de trayectoria y aterrizaje propulsado automático.
-        </p>
-        <button id="btn-mission-apollo" class="btn btn-amber" style="width:100%; margin-bottom:6px;">
-          🚀 Apolo: Tierra → Luna (Aterrizaje)
-        </button>
-        <button id="btn-mission-exit" class="btn btn-ghost" style="width:100%; display:none;">
-          Desactivar Modo Luna
-        </button>
-      </section>
-
-      <section class="panel-section">
-        <div class="section-header">
-          <span>Estado de Misión</span>
-          <span id="mission-soi-badge" class="badge-mini">TIERRA</span>
-        </div>
-        <div id="mission-status-box" class="mission-status-box tabular">
-          Modo estándar activo. Pulsa <strong>Apolo</strong> para activar la Luna y la secuencia de aterrizaje.
-        </div>
-      </section>
-
-      <section class="panel-section">
-        <div class="section-header">
-          <span>Secuencia de Encendidos</span>
-          <span id="mission-step-count" class="badge-mini">0 pasos</span>
-        </div>
-        <div id="mission-steps-list" class="mission-steps-list">
-          <div class="log-empty">No hay encendidos programados.</div>
-        </div>
-      </section>
-
-      <section class="panel-section">
-        <div class="section-header"><span>Añadir Encendido Personalizado</span></div>
-        <div class="mission-form">
-          <input id="step-name" type="text" class="text-input" placeholder="Nombre (ej. Ajuste Orbital)" />
-          <div class="form-row-2">
-            <select id="step-trigger" class="select-input">
-              <option value="time">Tiempo T+ (s)</option>
-              <option value="ap">En Apogeo</option>
-              <option value="pe">En Perigeo</option>
-              <option value="lunar_pe">Periápside Lunar</option>
-              <option value="lunar_land">Aterrizaje Lunar</option>
-            </select>
-            <input id="step-trigger-val" type="number" class="num-input tabular" value="300" min="0" step="10" style="width:100%;" title="Valor del disparador (segundos)" />
-          </div>
-          <div class="form-row-2">
-            <select id="step-dir" class="select-input">
-              <option value="prograde">Progrado</option>
-              <option value="retrograde">Retrógrado</option>
-              <option value="normal">Normal</option>
-              <option value="antinormal">Anti-Normal</option>
-              <option value="radialout">Radial Out</option>
-              <option value="radialin">Radial In</option>
-            </select>
-            <div class="num-unit" style="justify-content:flex-end;">
-              <input id="step-dv" type="number" class="num-input tabular" value="250" min="0" max="6000" step="10" style="width:100%;" />
-              <span class="unit">m/s</span>
-            </div>
-          </div>
-          <button id="btn-add-step" class="btn btn-primary" style="width:100%;">+ Añadir a Secuencia</button>
-        </div>
-      </section>
-    </div>
-
-    <!-- TAB 4: Física y Opciones -->
+    <!-- TAB 3: Física y Opciones -->
     <div id="tab-physics" class="tab-content">
       <section class="panel-section">
         <div class="section-header">
@@ -541,6 +481,195 @@
       </div>
     </section>
   </aside>
+
+  <!-- =================================================================
+       ESPACIO DE TRABAJO DEDICADO: PLANIFICADOR DE MISIONES (KSP)
+       Completamente aislado de los satélites del Simulador Orbital
+       ================================================================= -->
+  <aside id="mission-left-panel" class="side-panel left-panel glass-panel" style="display:none; padding: 10px 12px;">
+    <section class="panel-section">
+      <div class="section-header">
+        <span>Misiones Preprogramadas</span>
+        <span class="badge-mini badge-amber">Aislado</span>
+      </div>
+      <div class="preset-grid-2">
+        <button id="btn-mp-ground" class="preset-btn preset-mission preset-ground">🚀 Tierra (Ground) → Órbita</button>
+        <button id="btn-mp-apollo" class="preset-btn preset-mission">🌕 Apolo: Aterrizaje</button>
+        <button id="btn-mp-apollo8" class="preset-btn preset-mission">🛰️ Apolo 8: Órbita</button>
+        <button id="btn-mp-geo" class="preset-btn preset-mission">📡 Misión GEO</button>
+        <button id="btn-mp-custom" class="preset-btn preset-mission">🛠️ Personalizada</button>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <div class="section-header">
+        <span>Presupuesto Δv / Combustible</span>
+        <span id="mp-fuel-text" class="badge-mini tabular">5500 m/s</span>
+      </div>
+      <div class="fuel-bar-track">
+        <div id="mp-fuel-bar" class="fuel-bar-fill" style="width:100%;"></div>
+      </div>
+      <div class="fuel-stats tabular">
+        <span>Prog.: <strong id="mp-dv-planned" class="amber">0 m/s</strong></span>
+        <span>Usado: <strong id="mp-dv-used" class="accent">0 m/s</strong></span>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <div class="form-row-2">
+        <button id="btn-mp-warp-next" class="btn btn-primary" title="Acelerar automáticamente hasta el siguiente encendido">⏭ Warp al Nodo</button>
+        <button id="btn-mp-restart" class="btn btn-ghost">↺ Reiniciar</button>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <div class="section-header">
+        <span>Secuencia de Encendidos</span>
+        <span id="mp-step-count" class="badge-mini">0 pasos</span>
+      </div>
+      <div class="mission-hint">💡 Haz clic sobre la órbita 3D para crear un nodo KSP</div>
+      <div id="mp-steps-list" class="mission-steps-list">
+        <div class="log-empty">No hay encendidos programados.</div>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <div class="section-header"><span>Añadir Nodo de Maniobra</span></div>
+      <div class="mission-form">
+        <input id="mp-step-name" type="text" class="text-input" placeholder="Nombre (ej. Corrección de rumbo)" />
+        <div class="form-row-2">
+          <select id="mp-step-trigger" class="select-input">
+            <option value="time">Tiempo T+ (s)</option>
+            <option value="ap">En Apogeo</option>
+            <option value="pe">En Perigeo</option>
+            <option value="auto_circ">Circularizar en Apogeo</option>
+            <option value="lunar_pe">Periápside Lunar</option>
+            <option value="lunar_land">Aterrizaje Lunar</option>
+          </select>
+          <input id="mp-step-trigger-val" type="number" class="num-input tabular" value="300" min="0" step="10" style="width:100%;" title="Valor del disparador (segundos o km para PDI)" />
+        </div>
+        <div class="form-row-2">
+          <select id="mp-step-dir" class="select-input">
+            <option value="prograde">Progrado</option>
+            <option value="retrograde">Retrógrado</option>
+            <option value="normal">Normal</option>
+            <option value="antinormal">Anti-Normal</option>
+            <option value="radialout">Radial Out</option>
+            <option value="radialin">Radial In</option>
+          </select>
+          <div class="num-unit" style="justify-content:flex-end;">
+            <input id="mp-step-dv" type="number" class="num-input tabular" value="250" min="0" max="6000" step="10" style="width:100%;" />
+            <span class="unit">m/s</span>
+          </div>
+        </div>
+        <button id="btn-mp-add-step" class="btn btn-amber" style="width:100%;">+ Añadir a Secuencia</button>
+      </div>
+    </section>
+  </aside>
+
+  <aside id="mission-right-panel" class="side-panel right-panel glass-panel" style="display:none; padding: 10px 12px;">
+    <section class="panel-section">
+      <div class="section-header">
+        <span>Control de Misión</span>
+        <span id="mp-soi-badge" class="badge-mini">SOI TIERRA</span>
+      </div>
+      <div id="mp-status-banner" class="status-banner status-ok">LISTO EN ÓRBITA DE APARCAMIENTO</div>
+
+      <div class="telemetry-grid">
+        <div class="tele-card">
+          <span class="tele-label">Altitud <em>h</em></span>
+          <span id="mp-tele-alt" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Velocidad <em>v</em></span>
+          <span id="mp-tele-vel" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Dist. Luna</span>
+          <span id="mp-tele-moondist" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Alt. Lunar</span>
+          <span id="mp-tele-moonalt" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Fase Lunar</span>
+          <span id="mp-tele-phase" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Aprox. Mín. (CA)</span>
+          <span id="mp-tele-ca" class="tele-val tabular accent">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Apogeo <em>hₐ</em></span>
+          <span id="mp-tele-ap" class="tele-val tabular">—</span>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">Perigeo <em>hₚ</em></span>
+          <span id="mp-tele-pe" class="tele-val tabular">—</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <div class="section-header">
+        <span>Bitácora de Vuelo</span>
+        <span class="badge-mini">T+ MET</span>
+      </div>
+      <div id="mp-flight-log" class="flight-log-box">
+        <div class="log-empty">Esperando ignición...</div>
+      </div>
+    </section>
+  </aside>
+
+  <!-- Editor Flotante de Nodo de Maniobra KSP (3 ejes) -->
+  <div id="ksp-node-editor" class="ksp-node-editor glass-panel" style="display:none;">
+    <div class="kne-header">
+      <div class="kne-title-group">
+        <div class="kne-dot"></div>
+        <div>
+          <div id="kne-title" class="kne-title">Nodo KSP #1</div>
+          <div id="kne-time" class="kne-sub">T+00d 00:00:00</div>
+        </div>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span id="kne-total-dv" class="badge-mini badge-amber tabular">0 m/s</span>
+        <button id="kne-close" class="sat-del" title="Cerrar" style="font-size:16px;">×</button>
+      </div>
+    </div>
+
+    <div class="kne-axes">
+      <div class="kne-axis-row">
+        <div class="kne-axis-head">
+          <span style="color:var(--emerald);">▲▼ Progrado / Retrógrado</span>
+          <span id="kne-pro-val" class="tabular">0 m/s</span>
+        </div>
+        <input id="kne-pro" type="range" class="slider slider-pro" min="-3500" max="3500" step="5" value="0" />
+      </div>
+
+      <div class="kne-axis-row">
+        <div class="kne-axis-head">
+          <span style="color:#c4b5fd;">◆◇ Normal / Anti-Normal</span>
+          <span id="kne-norm-val" class="tabular">0 m/s</span>
+        </div>
+        <input id="kne-norm" type="range" class="slider slider-norm" min="-2000" max="2000" step="5" value="0" />
+      </div>
+
+      <div class="kne-axis-row">
+        <div class="kne-axis-head">
+          <span style="color:var(--cyan);">↗↙ Radial Out / In</span>
+          <span id="kne-rad-val" class="tabular">0 m/s</span>
+        </div>
+        <input id="kne-rad" type="range" class="slider" min="-2000" max="2000" step="5" value="0" />
+      </div>
+    </div>
+
+    <div class="kne-actions">
+      <button id="kne-circ" class="btn btn-primary">⭕ Circularizar</button>
+      <button id="kne-warp" class="btn btn-amber">⏭ Warp aquí</button>
+      <button id="kne-del" class="btn btn-ghost">🗑 Borrar</button>
+    </div>
+  </div>
 
   <!-- Indicador inferior discreto -->
   <div class="bottom-hint">

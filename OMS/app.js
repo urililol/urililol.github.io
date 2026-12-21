@@ -1,4 +1,4 @@
-/* =====================================================================
+﻿/* =====================================================================
    app.js — Renderizador 3D WebGL (Three.js), UI Mission Control y Vistas 2D
    ===================================================================== */
 
@@ -19,6 +19,8 @@
   const SAT_COLORS = ["#00e5ff", "#ffb300", "#00e676", "#ff6b9d", "#a78bfa", "#ff7043"];
 
   const state = {
+    appMode: "sandbox",   // 'sandbox' | 'mission'
+    sandboxBodyId: "earth",
     bodyId: "earth",
     body: P.BODIES.earth,
     scale: 1 / 1000, // Se recalcula al cambiar de cuerpo (radio planeta ≈ 6.37 unidades)
@@ -46,18 +48,36 @@
     uiSyncCounter: 0
   };
 
-  /* ------------------ Estado de Misiones KSP (Tierra-Luna) ------------------ */
+  /* ------------------ Estado de Misiones KSP (Espacio de trabajo aislado) ------------------ */
   const mission = {
+    initialized: false,
+    presetType: "apollo",
+    simTime: 0,
     moonActive: false,
-    moonInitPhase: 113.5 * P.DEG2RAD,
+    moonInitPhase: 114.7 * P.DEG2RAD,
     moonMesh: null,
     moonOrbitLine: null,
     moonSoiMesh: null,
     moonLabel: null,
     predLine: null,
+    nodeMarker: null,
+    nodeLabel: null,
+    caMarker: null,
+    caLabel: null,
+    caDistKm: Infinity,
     predCounter: 0,
+    predTimes: [],
+    predStates: [],
+    editingNodeId: null,
+    groundAscentActive: false,
+    craft: null,
     steps: [],
     nextStepId: 1,
+    dvCapacity: 5500,
+    dvRemaining: 5500,
+    dvUsed: 0,
+    flightLog: [],
+    warpToNext: false,
     inMoonSoi: false,
     moonDistKm: Infinity,
     moonAltKm: Infinity,
@@ -461,24 +481,9 @@
     ];
   }
 
-  /* ------------------ Cargar Cuerpo Central ------------------ */
-  function loadBody(bodyId) {
-    if (bodyId !== "earth" && mission.moonActive) {
-      disableEarthMoonMode();
-    }
-    state.bodyId = bodyId;
-    state.body = P.BODIES[bodyId];
-    // Escala visual: hacer que el planeta tenga radio ≈ 6.0 unidades 3D siempre
-    state.scale = 6.0 / state.body.radius;
-    state.simTime = 0;
-    state.maneuverLog = [];
-    mission.landedOnMoon = false;
-    mission.landedOffset = null;
-    mission.pdiActive = false;
-    mission.inMoonSoi = false;
-    clearHohmannPreview();
-
-    // Limpiar malla previa
+  /* ------------------ Renderizar Malla del Planeta (sin tocar satélites) ------------------ */
+  function loadPlanetMesh(bodyId) {
+    const body = P.BODIES[bodyId];
     while (planetGroup.children.length > 0) {
       const obj = planetGroup.children.pop();
       if (obj.geometry) obj.geometry.dispose();
@@ -488,9 +493,9 @@
       }
     }
 
-    const r3d = state.body.radius * state.scale; // 6.0
+    const r3d = 6.0;
     const geo = new THREE.SphereGeometry(r3d, 64, 64);
-    const tex = createPlanetTexture(state.body.mapType);
+    const tex = createPlanetTexture(body.mapType);
 
     let mat;
     if (bodyId === "sun") {
@@ -505,9 +510,8 @@
     planetMesh = new THREE.Mesh(geo, mat);
     planetGroup.add(planetMesh);
 
-    // Nubes (Tierra)
     cloudMesh = null;
-    if (state.body.hasClouds) {
+    if (body.hasClouds) {
       const cGeo = new THREE.SphereGeometry(r3d * 1.016, 48, 48);
       const cMat = new THREE.MeshLambertMaterial({
         map: createCloudTexture(),
@@ -520,13 +524,25 @@
       planetGroup.add(cloudMesh);
     }
 
-    // Atmósfera Fresnel
     atmoMesh = null;
-    if (state.body.hasAtmo) {
-      atmoMesh = createAtmosphereMesh(r3d, state.body.atmoColor, bodyId === "sun" ? 1.15 : 0.8);
+    if (body.hasAtmo) {
+      atmoMesh = createAtmosphereMesh(r3d, body.atmoColor, bodyId === "sun" ? 1.15 : 0.8);
       atmoMesh.visible = state.showAtmo;
       planetGroup.add(atmoMesh);
     }
+  }
+
+  /* ------------------ Cargar Cuerpo Central (Sandbox) ------------------ */
+  function loadBody(bodyId) {
+    state.sandboxBodyId = bodyId;
+    state.bodyId = bodyId;
+    state.body = P.BODIES[bodyId];
+    state.scale = 6.0 / state.body.radius;
+    state.simTime = 0;
+    state.maneuverLog = [];
+    clearHohmannPreview();
+
+    loadPlanetMesh(bodyId);
 
     // Limpiar satélites anteriores
     state.satellites.forEach(disposeSatelliteVisuals);
@@ -744,153 +760,218 @@
 
     if (state.playing) {
       const simDt = rawDt * state.timeWarp;
-      // Sub-stepping adaptativo para estabilidad del RK4 en warps altos
-      const maxStep = state.bodyId === "jupiter" ? 5 : 2.5;
-      const steps = Math.max(1, Math.min(80, Math.ceil(Math.abs(simDt) / maxStep)));
-      const h = simDt / steps;
-      const opts = { useJ2: state.useJ2, useDrag: state.useDrag, j2Scale: state.j2Scale };
+      const isMission = state.appMode === "mission";
 
-      for (let i = 0; i < steps; i++) {
-        state.simTime += h;
-        const moonSt = mission.moonActive ? P.getMoonState(state.simTime, mission.moonInitPhase) : null;
-        for (const sat of state.satellites) {
-          const isMissionSat = mission.moonActive && sat.id === state.activeSatId;
+      if (isMission && mission.craft) {
+        // ---- SIMULACIÓN AISLADA DEL PLANIFICADOR DE MISIONES ----
+        const earth = P.BODIES.earth;
+        const maxStep = 2.5;
+        const steps = Math.max(1, Math.min(80, Math.ceil(Math.abs(simDt) / maxStep)));
+        const h = simDt / steps;
+        const craft = mission.craft;
 
-          // Si ya aterrizó en la Luna, fijar la nave a la superficie lunar
-          if (isMissionSat && mission.landedOnMoon && moonSt && mission.landedOffset) {
-            sat.r = P.vecAdd(moonSt.r, mission.landedOffset);
-            sat.v = moonSt.v.slice();
+        for (let i = 0; i < steps; i++) {
+          mission.simTime += h;
+          const moonSt = mission.moonActive ? P.getMoonState(mission.simTime, mission.moonInitPhase) : null;
+
+          if (mission.landedOnMoon && moonSt && mission.landedOffset) {
+            craft.r = P.vecAdd(moonSt.r, mission.landedOffset);
+            craft.v = moonSt.v.slice();
             continue;
           }
 
-          let next;
-          if (state.propMode === "kepler" && !mission.moonActive) {
-            next = P.propagateKepler({ r: sat.r, v: sat.v }, h, state.body.mu);
-          } else {
-            const stepOpts = {
-              useJ2: state.useJ2,
-              useDrag: state.useDrag,
-              j2Scale: state.j2Scale,
-              moonState: moonSt
-            };
-            next = P.propagateRK4({ r: sat.r, v: sat.v }, h, state.body, stepOpts);
-          }
-          sat.r = next.r;
-          sat.v = next.v;
+          const stepOpts = {
+            useJ2: state.useJ2,
+            useDrag: false,
+            j2Scale: state.j2Scale,
+            moonState: moonSt
+          };
+          const next = P.propagateRK4({ r: craft.r, v: craft.v }, h, earth, stepOpts);
+          craft.r = next.r;
+          craft.v = next.v;
 
-          // Si impacta contra la Tierra, mantener en superficie
-          const rMag = P.vecNorm(sat.r);
-          if (rMag < state.body.radius * 0.995) {
-            sat.r = P.vecScale(sat.r, (state.body.radius * 0.995) / rMag);
+          const rMag = P.vecNorm(craft.r);
+          if (rMag < earth.radius * 0.995) {
+            craft.r = P.vecScale(craft.r, (earth.radius * 0.995) / rMag);
           }
 
-          // Evaluar secuenciador de misión KSP para el satélite activo
-          if (isMissionSat) {
-            evaluateMissionSequencer(sat, moonSt, h);
+          evaluateMissionSequencer(craft, moonSt, h);
+        }
+
+        const scaleM = 6.0 / P.BODIES.earth.radius;
+        craft.trail.push(eciToThree(craft.r, scaleM));
+        if (craft.trail.length > 320) craft.trail.shift();
+      } else {
+        // ---- SIMULACIÓN SANDBOX (SATÉLITES DEL USUARIO) ----
+        const maxStep = state.bodyId === "jupiter" ? 5 : 2.5;
+        const steps = Math.max(1, Math.min(80, Math.ceil(Math.abs(simDt) / maxStep)));
+        const h = simDt / steps;
+        const opts = { useJ2: state.useJ2, useDrag: state.useDrag, j2Scale: state.j2Scale };
+
+        for (let i = 0; i < steps; i++) {
+          state.simTime += h;
+          for (const sat of state.satellites) {
+            let next;
+            if (state.propMode === "kepler") {
+              next = P.propagateKepler({ r: sat.r, v: sat.v }, h, state.body.mu);
+            } else {
+              next = P.propagateRK4({ r: sat.r, v: sat.v }, h, state.body, opts);
+            }
+            sat.r = next.r;
+            sat.v = next.v;
+
+            const rMag = P.vecNorm(sat.r);
+            if (rMag < state.body.radius * 0.995) {
+              sat.r = P.vecScale(sat.r, (state.body.radius * 0.995) / rMag);
+            }
           }
         }
-      }
 
-      // Actualizar estelas e historiales
-      const gmst = state.showRotation ? state.body.rotRate * state.simTime : 0;
-      for (const sat of state.satellites) {
-        sat.trail.push(eciToThree(sat.r, state.scale));
-        if (sat.trail.length > 260) sat.trail.shift();
+        const gmst = state.showRotation ? state.body.rotRate * state.simTime : 0;
+        for (const sat of state.satellites) {
+          sat.trail.push(eciToThree(sat.r, state.scale));
+          if (sat.trail.length > 260) sat.trail.shift();
 
-        const ll = P.eciToLatLon(sat.r, gmst);
-        sat.groundTrack.push(ll);
-        if (sat.groundTrack.length > 420) sat.groundTrack.shift();
+          const ll = P.eciToLatLon(sat.r, gmst);
+          sat.groundTrack.push(ll);
+          if (sat.groundTrack.length > 420) sat.groundTrack.shift();
 
-        const alt = P.vecNorm(sat.r) - state.body.radius;
-        const vel = P.vecNorm(sat.v);
-        sat.historyAlt.push(alt);
-        sat.historyVel.push(vel);
-        if (sat.historyAlt.length > 180) {
-          sat.historyAlt.shift();
-          sat.historyVel.shift();
+          const alt = P.vecNorm(sat.r) - state.body.radius;
+          const vel = P.vecNorm(sat.v);
+          sat.historyAlt.push(alt);
+          sat.historyVel.push(vel);
+          if (sat.historyAlt.length > 180) {
+            sat.historyAlt.shift();
+            sat.historyVel.shift();
+          }
         }
       }
     }
 
     // Rotación planetaria y nubes
-    const rotAngle = state.showRotation ? state.body.rotRate * state.simTime : 0;
+    const activeTime = state.appMode === "mission" ? mission.simTime : state.simTime;
+    const rotRate = state.appMode === "mission" ? P.BODIES.earth.rotRate : state.body.rotRate;
+    const rotAngle = state.showRotation ? rotRate * activeTime : 0;
     planetGroup.rotation.y = rotAngle;
     if (cloudMesh) cloudMesh.rotation.y = rotAngle * 0.12;
 
-    // Posicionar Luna 3D si el modo Tierra-Luna está activo
-    if (mission.moonActive && mission.moonMesh) {
-      const mNow = P.getMoonState(state.simTime, mission.moonInitPhase);
-      const mPos3 = eciToThree(mNow.r, state.scale);
-      mission.moonMesh.position.copy(mPos3);
-      mission.moonMesh.rotation.y = mNow.angle;
-      if (mission.moonSoiMesh) mission.moonSoiMesh.position.copy(mPos3);
+    if (state.appMode === "mission" && mission.craft) {
+      // Actualizar visuales exclusivos del modo Misiones
+      const earth = P.BODIES.earth;
+      const scaleM = 6.0 / earth.radius;
+      const craft = mission.craft;
+      const pos3 = eciToThree(craft.r, scaleM);
+      craft.mesh.position.copy(pos3);
 
-      // Actualizar línea de predicción de trayectoria (estilo KSP) periódicamente
+      const velDir = eciToThree(craft.v, 1).normalize();
+      if (velDir.lengthSq() > 0.1) {
+        const target = pos3.clone().add(velDir);
+        const m = new THREE.Matrix4().lookAt(target, pos3, new THREE.Vector3(0, 1, 0));
+        craft.mesh.quaternion.setFromRotationMatrix(m);
+        craft.mesh.rotateY(Math.PI / 2);
+      }
+
+      if (craft.burnTimer > 0) {
+        craft.burnTimer -= rawDt;
+        craft.flame.visible = true;
+        const s = 0.75 + Math.random() * 0.65;
+        craft.flame.scale.set(s, s, s);
+      } else {
+        craft.flame.visible = false;
+      }
+
+      craft.trailLine.visible = state.showTrail;
+      if (state.showTrail && craft.trail.length > 1) {
+        craft.trailLine.geometry.dispose();
+        craft.trailLine.geometry = new THREE.BufferGeometry().setFromPoints(craft.trail);
+      }
+
+      craft.velArrow.visible = state.showVel;
+      if (craft.velArrow.visible) {
+        craft.velArrow.position.copy(pos3);
+        craft.velArrow.setDirection(velDir);
+        craft.velArrow.setLength(Math.min(2.6, Math.max(1.0, P.vecNorm(craft.v) * 0.22)), 0.28, 0.14);
+      }
+
+      craft.coe = P.rvToCOE(craft.r, craft.v, earth.mu);
+      craft.orbitRefreshCounter++;
+      if (craft.orbitRefreshCounter >= 12 && state.playing) {
+        craft.orbitRefreshCounter = 0;
+        updateMissionCraftOrbit();
+      }
+
+      if (mission.moonActive && mission.moonMesh) {
+        const mNow = P.getMoonState(mission.simTime, mission.moonInitPhase);
+        const mPos3 = eciToThree(mNow.r, scaleM);
+        mission.moonMesh.position.copy(mPos3);
+        mission.moonMesh.rotation.y = mNow.angle;
+        if (mission.moonSoiMesh) mission.moonSoiMesh.position.copy(mPos3);
+      }
+
       mission.predCounter++;
       if (mission.predCounter >= 25 && !mission.landedOnMoon) {
         mission.predCounter = 0;
         updateMissionPrediction();
       }
-    }
+    } else {
+      // Actualizar satélites del Sandbox
+      for (const sat of state.satellites) {
+        const pos3 = eciToThree(sat.r, state.scale);
+        sat.mesh.position.copy(pos3);
 
-    // Actualizar posición 3D y orientación de cada satélite
-    for (const sat of state.satellites) {
-      const pos3 = eciToThree(sat.r, state.scale);
-      sat.mesh.position.copy(pos3);
+        const velDir = eciToThree(sat.v, 1).normalize();
+        if (velDir.lengthSq() > 0.1) {
+          const target = pos3.clone().add(velDir);
+          const m = new THREE.Matrix4().lookAt(target, pos3, new THREE.Vector3(0, 1, 0));
+          sat.mesh.quaternion.setFromRotationMatrix(m);
+          sat.mesh.rotateY(Math.PI / 2);
+        }
 
-      // Orientar satélite a lo largo del vector velocidad
-      const velDir = eciToThree(sat.v, 1).normalize();
-      if (velDir.lengthSq() > 0.1) {
-        const target = pos3.clone().add(velDir);
-        const m = new THREE.Matrix4().lookAt(target, pos3, new THREE.Vector3(0, 1, 0));
-        sat.mesh.quaternion.setFromRotationMatrix(m);
-        sat.mesh.rotateY(Math.PI / 2);
-      }
+        if (sat.burnTimer > 0) {
+          sat.burnTimer -= rawDt;
+          sat.flame.visible = true;
+          const s = 0.7 + Math.random() * 0.6;
+          sat.flame.scale.set(s, s, s);
+        } else {
+          sat.flame.visible = false;
+        }
 
-      // Llama de propulsión
-      if (sat.burnTimer > 0) {
-        sat.burnTimer -= rawDt;
-        sat.flame.visible = true;
-        const s = 0.7 + Math.random() * 0.6;
-        sat.flame.scale.set(s, s, s);
-      } else {
-        sat.flame.visible = false;
-      }
+        sat.trailLine.visible = state.showTrail;
+        if (state.showTrail && sat.trail.length > 1) {
+          sat.trailLine.geometry.dispose();
+          sat.trailLine.geometry = new THREE.BufferGeometry().setFromPoints(sat.trail);
+        }
 
-      // Estela 3D
-      sat.trailLine.visible = state.showTrail;
-      if (state.showTrail && sat.trail.length > 1) {
-        sat.trailLine.geometry.dispose();
-        sat.trailLine.geometry = new THREE.BufferGeometry().setFromPoints(sat.trail);
-      }
+        sat.velArrow.visible = state.showVel && sat.id === state.activeSatId;
+        if (sat.velArrow.visible) {
+          sat.velArrow.position.copy(pos3);
+          sat.velArrow.setDirection(velDir);
+          const vNorm = Math.min(2.6, Math.max(1.0, P.vecNorm(sat.v) * 0.22));
+          sat.velArrow.setLength(vNorm, 0.28, 0.14);
+        }
 
-      // Vector velocidad
-      sat.velArrow.visible = state.showVel && sat.id === state.activeSatId;
-      if (sat.velArrow.visible) {
-        sat.velArrow.position.copy(pos3);
-        sat.velArrow.setDirection(velDir);
-        const vNorm = Math.min(2.6, Math.max(1.0, P.vecNorm(sat.v) * 0.22));
-        sat.velArrow.setLength(vNorm, 0.28, 0.14);
-      }
-
-      // Actualizar órbita osculadora periódicamente (para reflejar J2 / arrastre)
-      sat.orbitRefreshCounter++;
-      if (sat.orbitRefreshCounter >= 12 && state.playing && state.propMode === "rk4") {
-        sat.orbitRefreshCounter = 0;
-        updateOrbitCurve(sat);
-      } else {
-        sat.coe = P.rvToCOE(sat.r, sat.v, state.body.mu);
+        sat.orbitRefreshCounter++;
+        if (sat.orbitRefreshCounter >= 12 && state.playing && state.propMode === "rk4") {
+          sat.orbitRefreshCounter = 0;
+          updateOrbitCurve(sat);
+        } else {
+          sat.coe = P.rvToCOE(sat.r, sat.v, state.body.mu);
+        }
       }
     }
 
     // Seguimiento de cámara
-    const activeSat = getActiveSat();
-    if (state.cameraMode === "sat" && activeSat) {
-      const satPos = activeSat.mesh.position;
-      const delta = satPos.clone().sub(controls.target);
-      camera.position.add(delta.multiplyScalar(0.18));
-      controls.target.lerp(satPos, 0.18);
-    } else if (state.cameraMode === "moon" && mission.moonActive && mission.moonMesh) {
+    if (state.cameraMode === "sat") {
+      const targetMesh = state.appMode === "mission"
+        ? (mission.craft ? mission.craft.mesh : null)
+        : (getActiveSat() ? getActiveSat().mesh : null);
+      if (targetMesh) {
+        const satPos = targetMesh.position;
+        const delta = satPos.clone().sub(controls.target);
+        camera.position.add(delta.multiplyScalar(0.18));
+        controls.target.lerp(satPos, 0.18);
+      }
+    } else if (state.cameraMode === "moon" && state.appMode === "mission" && mission.moonActive && mission.moonMesh) {
       const mPos = mission.moonMesh.position;
       const delta = mPos.clone().sub(controls.target);
       camera.position.add(delta.multiplyScalar(0.16));
@@ -900,16 +981,19 @@
     controls.update();
     renderer.render(scene, camera);
 
-    // Actualizar etiquetas 3D proyectadas
     update3DLabels();
 
-    // Actualizar HUD y gráficas 2D (~15 fps para fluidez)
     state.uiSyncCounter++;
     if (state.uiSyncCounter >= 4) {
       state.uiSyncCounter = 0;
-      updateTelemetryHUD();
-      drawGroundTrack();
-      drawChart();
+      updateMissionClock();
+      if (state.appMode === "mission") {
+        updateMissionHUD();
+      } else {
+        updateTelemetryHUD();
+        drawGroundTrack();
+        drawChart();
+      }
     }
   }
 
@@ -940,6 +1024,38 @@
   }
 
   function update3DLabels() {
+    if (state.appMode === "mission") {
+      // Ocultar etiquetas del Sandbox
+      for (const sat of state.satellites) {
+        sat.lblSat.style.display = "none";
+        sat.lblAp.style.display = "none";
+        sat.lblPe.style.display = "none";
+      }
+      if (mission.craft) {
+        placeLabel(mission.craft.lblSat, mission.craft.mesh.position, mission.craft.name, true);
+      }
+      if (mission.moonActive && mission.moonLabel && mission.moonMesh) {
+        placeLabel(mission.moonLabel, mission.moonMesh.position, "Luna", true);
+      } else if (mission.moonLabel) {
+        mission.moonLabel.style.display = "none";
+      }
+      if (mission.nodeMarker && mission.nodeLabel) {
+        placeLabel(mission.nodeLabel, mission.nodeMarker.position, mission.nodeLabel.dataset.txt || "Nodo", mission.nodeMarker.visible);
+      }
+      if (mission.caMarker && mission.caLabel) {
+        placeLabel(mission.caLabel, mission.caMarker.position, mission.caLabel.dataset.txt || "CA", mission.caMarker.visible);
+      }
+      return;
+    }
+
+    // Modo Sandbox: ocultar etiquetas de Misión
+    if (mission.craft) {
+      mission.craft.lblSat.style.display = "none";
+    }
+    if (mission.moonLabel) mission.moonLabel.style.display = "none";
+    if (mission.nodeLabel) mission.nodeLabel.style.display = "none";
+    if (mission.caLabel) mission.caLabel.style.display = "none";
+
     for (const sat of state.satellites) {
       const isAct = sat.id === state.activeSatId;
       placeLabel(sat.lblSat, sat.mesh.position, sat.name, true);
@@ -952,9 +1068,6 @@
         sat.lblAp.style.display = "none";
         sat.lblPe.style.display = "none";
       }
-    }
-    if (mission.moonActive && mission.moonLabel && mission.moonMesh) {
-      placeLabel(mission.moonLabel, mission.moonMesh.position, "Luna", true);
     }
   }
 
@@ -975,16 +1088,26 @@
     return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
-  /* ------------------ Actualización de Telemetría ------------------ */
-  function updateTelemetryHUD() {
-    // Reloj de misión
-    const d = Math.floor(state.simTime / 86400);
-    const h = Math.floor((state.simTime % 86400) / 3600);
-    const m = Math.floor((state.simTime % 3600) / 60);
-    const s = Math.floor(state.simTime % 60);
+  /* ------------------ Reloj de Misión y Telemetría Sandbox ------------------ */
+  function updateMissionClock() {
+    const t = state.appMode === "mission" ? mission.simTime : state.simTime;
+    const d = Math.floor(t / 86400);
+    const h = Math.floor((t % 86400) / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const s = Math.floor(t % 60);
     document.getElementById("mission-time").textContent =
       `${String(d).padStart(2, "0")}d ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
 
+  function formatTimeShort(t) {
+    const d = Math.floor(t / 86400);
+    const h = Math.floor((t % 86400) / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const s = Math.floor(t % 60);
+    return `${String(d).padStart(2, "0")}d ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function updateTelemetryHUD() {
     const sat = getActiveSat();
     if (!sat) return;
     const coe = sat.coe;
@@ -1006,21 +1129,8 @@
     document.getElementById("tele-lat").textContent = (ll.lat >= 0 ? "+" : "") + ll.lat.toFixed(1) + "°";
     document.getElementById("tele-lon").textContent = (ll.lon >= 0 ? "+" : "") + ll.lon.toFixed(1) + "°";
 
-    // Banner de estado orbital
     const banner = document.getElementById("orbit-status");
-    if (mission.moonActive && mission.landedOnMoon) {
-      banner.className = "status-banner status-ok";
-      banner.textContent = "🌕 ATERRIZAJE EXITOSO EN LA LUNA";
-      document.getElementById("tele-alt").textContent = "0 km (Sup.)";
-      document.getElementById("tele-vel").textContent = "0.000 km/s";
-    } else if (mission.moonActive && mission.inMoonSoi) {
-      banner.className = mission.pdiActive ? "status-banner status-warn" : "status-banner status-ok";
-      banner.textContent = mission.pdiActive
-        ? "DESCENSO PROPULSADO LUNAR (PDI)"
-        : "SOI LUNAR · ÓRBITA DE LA LUNA";
-      document.getElementById("tele-alt").textContent = formatKm(Math.max(0, mission.moonAltKm));
-      document.getElementById("tele-vel").textContent = mission.moonRelVelKmS.toFixed(3) + " km/s";
-    } else if (peAlt < 0) {
+    if (peAlt < 0) {
       banner.className = "status-banner status-danger";
       banner.textContent = "ALERTA · TRAYECTORIA DE IMPACTO";
     } else if (!coe.isBound) {
@@ -1036,8 +1146,6 @@
       banner.className = "status-banner status-ok";
       banner.textContent = "ÓRBITA ESTABLE · ELÍPTICA";
     }
-
-    updateMissionHUD();
   }
 
   /* ------------------ Mapa 2D Traza Terrestre ------------------ */
@@ -1431,10 +1539,18 @@
       }
     });
 
-    // Reset
+    // Reset contextual según espacio de trabajo activo
     document.getElementById("btn-reset").addEventListener("click", () => {
-      loadBody(state.bodyId);
+      if (state.appMode === "mission") {
+        startMissionPreset(mission.presetType || "apollo");
+      } else {
+        loadBody(state.bodyId);
+      }
     });
+
+    // Selector de espacio de trabajo (Simulador vs Planificador de Misiones KSP)
+    document.getElementById("mode-sandbox").addEventListener("click", () => switchAppMode("sandbox"));
+    document.getElementById("mode-mission").addEventListener("click", () => switchAppMode("mission"));
 
     // Time Warp
     document.querySelectorAll(".warp-group .btn-chip").forEach((btn) => {
@@ -1587,14 +1703,108 @@
       if (atmoMesh) atmoMesh.visible = state.showAtmo;
     });
 
-    // Eventos de la pestaña Misiones KSP
-    document.getElementById("btn-mission-apollo").addEventListener("click", startApolloMission);
-    document.getElementById("btn-mission-exit").addEventListener("click", disableEarthMoonMode);
-    document.getElementById("btn-add-step").addEventListener("click", addCustomMissionStep);
+    // Eventos del Planificador de Misiones KSP (pestaña dedicada)
+    document.getElementById("btn-mp-ground").addEventListener("click", () => startMissionPreset("ground"));
+    document.getElementById("btn-mp-apollo").addEventListener("click", () => startMissionPreset("apollo"));
+    document.getElementById("btn-mp-apollo8").addEventListener("click", () => startMissionPreset("apollo8"));
+    document.getElementById("btn-mp-geo").addEventListener("click", () => startMissionPreset("geo"));
+    document.getElementById("btn-mp-custom").addEventListener("click", () => startMissionPreset("custom"));
+    document.getElementById("btn-mp-warp-next").addEventListener("click", warpToNextManeuver);
+    document.getElementById("btn-mp-restart").addEventListener("click", () => startMissionPreset(mission.presetType || "apollo"));
+    document.getElementById("btn-mp-add-step").addEventListener("click", addCustomMissionStep);
+
+    // Editor flotante de Nodo KSP y clic sobre la órbita 3D
+    bindNodeEditorAndRaycaster();
   }
 
   /* =====================================================================
-     MODO MISIONES KSP (Tierra-Luna + Secuenciador + Aterrizaje)
+     CAMBIO DE ESPACIO DE TRABAJO: SANDBOX <-> PLANIFICADOR DE MISIONES
+     ===================================================================== */
+  function setSandboxVisualsVisible(visible) {
+    for (const sat of state.satellites) {
+      sat.mesh.visible = visible;
+      sat.orbitLine.visible = visible;
+      sat.trailLine.visible = visible && state.showTrail;
+      sat.velArrow.visible = visible && state.showVel && sat.id === state.activeSatId;
+      sat.apMarker.visible = visible && state.showMarkers && sat.id === state.activeSatId && sat.coe.e > 0.004;
+      sat.peMarker.visible = visible && state.showMarkers && sat.id === state.activeSatId && sat.coe.e > 0.004;
+      if (!visible) {
+        sat.lblSat.style.display = "none";
+        sat.lblAp.style.display = "none";
+        sat.lblPe.style.display = "none";
+      }
+    }
+    if (state.hohmannPreviewLine) state.hohmannPreviewLine.visible = visible;
+  }
+
+  function setMissionVisualsVisible(visible) {
+    if (mission.craft) {
+      mission.craft.mesh.visible = visible;
+      mission.craft.orbitLine.visible = visible;
+      mission.craft.trailLine.visible = visible && state.showTrail;
+      mission.craft.velArrow.visible = visible && state.showVel;
+      if (!visible) mission.craft.lblSat.style.display = "none";
+    }
+    if (mission.moonMesh) mission.moonMesh.visible = visible && mission.moonActive;
+    if (mission.moonOrbitLine) mission.moonOrbitLine.visible = visible && mission.moonActive;
+    if (mission.moonSoiMesh) mission.moonSoiMesh.visible = visible && mission.moonActive;
+    if (mission.predLine) mission.predLine.visible = visible;
+    if (mission.nodeMarker) mission.nodeMarker.visible = visible && mission.nodeMarker.userData.hasNode;
+    if (mission.caMarker) mission.caMarker.visible = visible && mission.moonActive && mission.caMarker.userData.hasCA;
+    if (!visible) {
+      if (mission.moonLabel) mission.moonLabel.style.display = "none";
+      if (mission.nodeLabel) mission.nodeLabel.style.display = "none";
+      if (mission.caLabel) mission.caLabel.style.display = "none";
+    }
+  }
+
+  function switchAppMode(mode) {
+    if (state.appMode === mode) return;
+    state.appMode = mode;
+
+    const isMission = mode === "mission";
+    document.getElementById("mode-sandbox").classList.toggle("active", !isMission);
+    document.getElementById("mode-mission").classList.toggle("active", isMission);
+    document.getElementById("mode-sandbox").setAttribute("aria-selected", String(!isMission));
+    document.getElementById("mode-mission").setAttribute("aria-selected", String(isMission));
+
+    document.getElementById("left-panel").style.display = isMission ? "none" : "flex";
+    document.getElementById("right-panel").style.display = isMission ? "none" : "flex";
+    document.getElementById("mission-left-panel").style.display = isMission ? "flex" : "none";
+    document.getElementById("mission-right-panel").style.display = isMission ? "flex" : "none";
+
+    if (isMission) {
+      setSandboxVisualsVisible(false);
+      loadPlanetMesh("earth");
+      document.getElementById("cam-moon").style.display = "inline-flex";
+      if (!mission.initialized) {
+        startMissionPreset("apollo");
+      } else {
+        setMissionVisualsVisible(true);
+        document.getElementById("cam-moon").style.display = mission.moonActive ? "inline-flex" : "none";
+        updateMissionHUD();
+      }
+    } else {
+      setMissionVisualsVisible(false);
+      closeNodeEditor();
+      loadPlanetMesh(state.sandboxBodyId);
+      setSandboxVisualsVisible(true);
+      document.getElementById("cam-moon").style.display = "none";
+      if (state.cameraMode === "moon") {
+        state.cameraMode = "planet";
+        document.getElementById("cam-planet").classList.add("active");
+        document.getElementById("cam-moon").classList.remove("active");
+      }
+      camera.position.set(16, 11, 18);
+      controls.target.set(0, 0, 0);
+      controls.update();
+      updateTelemetryHUD();
+    }
+    updateMissionClock();
+  }
+
+  /* =====================================================================
+     MODO MISIONES KSP (Nave aislada + Nodos + Presupuesto Δv + 4 Presets)
      ===================================================================== */
   function setWarpUI(warpVal) {
     state.timeWarp = warpVal;
@@ -1603,181 +1813,354 @@
     });
   }
 
-  function enableEarthMoonMode() {
-    if (state.bodyId !== "earth") {
-      document.getElementById("select-body").value = "earth";
-      loadBody("earth");
-    }
-    disableEarthMoonMode();
-    mission.moonActive = true;
-    state.propMode = "rk4";
-    document.querySelectorAll('input[name="prop-mode"]').forEach((r) => {
-      r.checked = r.value === "rk4";
-    });
+  function ensureMissionCraft() {
+    if (mission.craft) return mission.craft;
+    const { group, flame } = createSatelliteMesh("#ffb300");
+    scene.add(group);
 
-    const mRadius3d = P.MOON_SYSTEM.radius * state.scale;
-    const mGeo = new THREE.SphereGeometry(mRadius3d, 36, 36);
-    const mTex = createPlanetTexture("moon");
-    const mMat = new THREE.MeshStandardMaterial({ map: mTex, roughness: 0.92, metalness: 0 });
-    mission.moonMesh = new THREE.Mesh(mGeo, mMat);
-    scene.add(mission.moonMesh);
+    const orbitLine = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.72 })
+    );
+    scene.add(orbitLine);
 
-    // Órbita de la Luna alrededor de la Tierra
-    const orbitPts = [];
-    const mDist3d = P.MOON_SYSTEM.distance * state.scale;
-    for (let i = 0; i <= 160; i++) {
-      const a = (i / 160) * Math.PI * 2;
-      orbitPts.push(new THREE.Vector3(Math.cos(a) * mDist3d, 0, -Math.sin(a) * mDist3d));
-    }
-    const oGeo = new THREE.BufferGeometry().setFromPoints(orbitPts);
-    const oMat = new THREE.LineBasicMaterial({ color: 0x9aa4b2, transparent: true, opacity: 0.35 });
-    mission.moonOrbitLine = new THREE.Line(oGeo, oMat);
-    scene.add(mission.moonOrbitLine);
+    const trailLine = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.95 })
+    );
+    scene.add(trailLine);
 
-    // Esfera de influencia (SOI) de la Luna
-    const soiGeo = new THREE.SphereGeometry(P.MOON_SYSTEM.soi * state.scale, 20, 14);
-    const soiMat = new THREE.MeshBasicMaterial({
-      color: 0xffcf5c,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.08
-    });
-    mission.moonSoiMesh = new THREE.Mesh(soiGeo, soiMat);
-    scene.add(mission.moonSoiMesh);
+    const velArrow = new THREE.ArrowHelper(
+      new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 0), 1.6, 0x00e676, 0.32, 0.16
+    );
+    scene.add(velArrow);
 
-    // Etiqueta 3D de la Luna
-    mission.moonLabel = createLabelEl("Luna", "label-ap");
+    const lblSat = createLabelEl("Apolo CSM", "label-sat");
+
+    mission.craft = {
+      name: "Apolo CSM",
+      r: [6621, 0, 0],
+      v: [0, 7.755, 0],
+      coe: P.rvToCOE([6621, 0, 0], [0, 7.755, 0], P.BODIES.earth.mu),
+      trail: [],
+      burnTimer: 0,
+      orbitRefreshCounter: 0,
+      mesh: group,
+      flame,
+      orbitLine,
+      trailLine,
+      velArrow,
+      lblSat
+    };
+
+    // Marcador 3D de Nodo de Maniobra (octaedro ámbar estilo KSP)
+    mission.nodeMarker = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.9, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffb300, wireframe: false })
+    );
+    mission.nodeMarker.userData.hasNode = false;
+    mission.nodeMarker.visible = false;
+    scene.add(mission.nodeMarker);
+    mission.nodeLabel = createLabelEl("Nodo", "label-node");
+
+    // Marcador 3D de Aproximación Mínima Lunar (CA)
+    mission.caMarker = new THREE.Mesh(
+      new THREE.OctahedronGeometry(1.1, 0),
+      new THREE.MeshBasicMaterial({ color: 0x00e5ff, wireframe: true })
+    );
+    mission.caMarker.userData.hasCA = false;
+    mission.caMarker.visible = false;
+    scene.add(mission.caMarker);
+    mission.caLabel = createLabelEl("CA", "label-ca");
 
     // Línea de trayectoria predicha (estilo KSP)
-    const pGeo = new THREE.BufferGeometry();
-    const pMat = new THREE.LineDashedMaterial({
-      color: 0x00e5ff,
-      dashSize: 4.5,
-      gapSize: 2.5,
-      transparent: true,
-      opacity: 0.72
-    });
-    mission.predLine = new THREE.Line(pGeo, pMat);
+    mission.predLine = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineDashedMaterial({ color: 0x00e5ff, dashSize: 4.5, gapSize: 2.5, transparent: true, opacity: 0.78 })
+    );
     scene.add(mission.predLine);
 
-    document.getElementById("cam-moon").style.display = "inline-flex";
-    document.getElementById("btn-mission-exit").style.display = "block";
+    return mission.craft;
   }
 
-  function disableEarthMoonMode() {
-    mission.moonActive = false;
+  function ensureMoonVisuals(active) {
+    const scaleM = 6.0 / P.BODIES.earth.radius;
+    if (active && !mission.moonMesh) {
+      const mRadius3d = P.MOON_SYSTEM.radius * scaleM;
+      mission.moonMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(mRadius3d, 36, 36),
+        new THREE.MeshStandardMaterial({ map: createPlanetTexture("moon"), roughness: 0.92, metalness: 0 })
+      );
+      scene.add(mission.moonMesh);
+
+      const orbitPts = [];
+      const mDist3d = P.MOON_SYSTEM.distance * scaleM;
+      for (let i = 0; i <= 160; i++) {
+        const a = (i / 160) * Math.PI * 2;
+        orbitPts.push(new THREE.Vector3(Math.cos(a) * mDist3d, 0, -Math.sin(a) * mDist3d));
+      }
+      mission.moonOrbitLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(orbitPts),
+        new THREE.LineBasicMaterial({ color: 0x9aa4b2, transparent: true, opacity: 0.35 })
+      );
+      scene.add(mission.moonOrbitLine);
+
+      mission.moonSoiMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(P.MOON_SYSTEM.soi * scaleM, 20, 14),
+        new THREE.MeshBasicMaterial({ color: 0xffcf5c, wireframe: true, transparent: true, opacity: 0.08 })
+      );
+      scene.add(mission.moonSoiMesh);
+
+      mission.moonLabel = createLabelEl("Luna", "label-ap");
+    }
+
+    mission.moonActive = active;
+    if (mission.moonMesh) mission.moonMesh.visible = active && state.appMode === "mission";
+    if (mission.moonOrbitLine) mission.moonOrbitLine.visible = active && state.appMode === "mission";
+    if (mission.moonSoiMesh) mission.moonSoiMesh.visible = active && state.appMode === "mission";
+    if (!active && mission.moonLabel) mission.moonLabel.style.display = "none";
+    document.getElementById("cam-moon").style.display = active && state.appMode === "mission" ? "inline-flex" : "none";
+  }
+
+  function addFlightLog(msg) {
+    mission.flightLog.unshift(`[T+${formatTimeShort(mission.simTime)}] ${msg}`);
+    if (mission.flightLog.length > 35) mission.flightLog.pop();
+    renderFlightLog();
+  }
+
+  function renderFlightLog() {
+    const el = document.getElementById("mp-flight-log");
+    if (!el) return;
+    if (mission.flightLog.length === 0) {
+      el.innerHTML = `<div class="log-empty">Esperando ignición...</div>`;
+      return;
+    }
+    el.innerHTML = mission.flightLog.map((m) => `<div class="log-entry">${m}</div>`).join("");
+  }
+
+  function startMissionPreset(type) {
+    mission.initialized = true;
+    mission.presetType = type;
+    const earth = P.BODIES.earth;
+    const craft = ensureMissionCraft();
+    mission.simTime = 0;
+    mission.flightLog = [];
     mission.landedOnMoon = false;
     mission.landedOffset = null;
     mission.pdiActive = false;
     mission.inMoonSoi = false;
-    if (mission.moonMesh) { scene.remove(mission.moonMesh); mission.moonMesh.geometry.dispose(); mission.moonMesh = null; }
-    if (mission.moonOrbitLine) { scene.remove(mission.moonOrbitLine); mission.moonOrbitLine.geometry.dispose(); mission.moonOrbitLine = null; }
-    if (mission.moonSoiMesh) { scene.remove(mission.moonSoiMesh); mission.moonSoiMesh.geometry.dispose(); mission.moonSoiMesh = null; }
-    if (mission.moonLabel) { mission.moonLabel.remove(); mission.moonLabel = null; }
-    if (mission.predLine) { scene.remove(mission.predLine); mission.predLine.geometry.dispose(); mission.predLine = null; }
-
-    document.getElementById("cam-moon").style.display = "none";
-    document.getElementById("btn-mission-exit").style.display = "none";
-    if (state.cameraMode === "moon") {
-      state.cameraMode = "planet";
-      document.getElementById("cam-planet").classList.add("active");
-      document.getElementById("cam-moon").classList.remove("active");
-    }
-    updateMissionHUD();
-  }
-
-  function startApolloMission() {
-    document.getElementById("select-body").value = "earth";
-    loadBody("earth");
-    enableEarthMoonMode();
-
-    // Configurar nave Apolo en órbita ecuatorial de aparcamiento (250 km)
-    const sat = getActiveSat();
-    if (!sat) return;
-    sat.name = "Apolo CSM";
-    const rv = P.coeToRV(6621, 0.0001, 0, 0, 0, 351.9, state.body.mu);
-    sat.r = rv.r;
-    sat.v = rv.v;
-    sat.trail = [];
-    sat.groundTrack = [];
-    sat.historyAlt = [];
-    sat.historyVel = [];
-    state.simTime = 0;
-    mission.moonInitPhase = 114.7 * P.DEG2RAD;
-    mission.landedOnMoon = false;
-    mission.landedOffset = null;
-    mission.pdiActive = false;
+    mission.warpToNext = false;
     mission.lastStepDoneTime = 0;
-    mission.prevVrEarth = P.vecDot(sat.r, sat.v);
+    mission.caDistKm = Infinity;
+    craft.trail = [];
+    craft.burnTimer = 0;
+
+    if (type === "ground") {
+      ensureMoonVisuals(true);
+      craft.name = "Cohete Orbital";
+      const r0 = earth.radius + 0.2;
+      const vRot = earth.radius * earth.rotRate;
+      craft.r = [r0, 0, 0];
+      craft.v = [0, vRot, 0];
+      mission.moonInitPhase = 114.7 * P.DEG2RAD;
+      mission.dvCapacity = 11500;
+      mission.groundAscentActive = false;
+      mission.steps = [
+        { id: 1, name: "Ascenso / Gravity Turn", trigger: "ground_ascent", triggerVal: 250, dir: "prograde", dv: 0, status: "pending" },
+        { id: 2, name: "Circularización (Cerrar Órbita)", trigger: "auto_circ", triggerVal: 0, dir: "prograde", dv: 0, status: "pending" }
+      ];
+      mission.nextStepId = 3;
+      // Cámara cerca de la rampa de lanzamiento para ver el despegue
+      camera.position.set(10.5, 3.2, 6.2);
+      controls.target.set(5.5, 0, 0);
+      addFlightLog("🚀 Lanzamiento desde superficie listo (Gravity Turn → 250 km)");
+    } else if (type === "geo") {
+      ensureMoonVisuals(false);
+      craft.name = "SatCom GEO";
+      const rv = P.coeToRV(6621, 0.0001, 0, 0, 0, 0, earth.mu);
+      craft.r = rv.r;
+      craft.v = rv.v;
+      mission.dvCapacity = 4500;
+      mission.steps = [
+        { id: 1, name: "GTO (Transferencia)", trigger: "time", triggerVal: 60, dir: "prograde", dv: 2440, status: "pending" },
+        { id: 2, name: "Circularización GEO", trigger: "ap", triggerVal: 0, dir: "prograde", dv: 1470, status: "pending" }
+      ];
+      mission.nextStepId = 3;
+      camera.position.set(42, 42, 58);
+      controls.target.set(0, 0, 0);
+      addFlightLog("Misión GEO cargada (2 encendidos)");
+    } else if (type === "apollo8") {
+      ensureMoonVisuals(true);
+      craft.name = "Apolo 8 CSM";
+      const rv = P.coeToRV(6621, 0.0001, 0, 0, 0, 351.9, earth.mu);
+      craft.r = rv.r;
+      craft.v = rv.v;
+      mission.moonInitPhase = 114.7 * P.DEG2RAD;
+      mission.dvCapacity = 4500;
+      mission.steps = [
+        { id: 1, name: "TLI (Inyección Translunar)", trigger: "time", triggerVal: 120, dir: "prograde", dv: 3121, status: "pending" },
+        { id: 2, name: "LOI (Órbita Lunar)", trigger: "lunar_pe", triggerVal: 0, dir: "retrograde", dv: 860, status: "pending" }
+      ];
+      mission.nextStepId = 3;
+      camera.position.set(160, 260, 290);
+      controls.target.set(60, 0, -100);
+      addFlightLog("Misión Apolo 8 (Órbita Lunar) cargada");
+    } else if (type === "custom") {
+      ensureMoonVisuals(true);
+      craft.name = "Nave Libre";
+      const rv = P.coeToRV(6621, 0.0001, 0, 0, 0, 0, earth.mu);
+      craft.r = rv.r;
+      craft.v = rv.v;
+      mission.moonInitPhase = 114.7 * P.DEG2RAD;
+      mission.dvCapacity = 6000;
+      mission.steps = [];
+      mission.nextStepId = 1;
+      camera.position.set(22, 18, 28);
+      controls.target.set(0, 0, 0);
+      addFlightLog("Misión personalizada lista (añade nodos)");
+    } else {
+      // Apollo Lunar Landing
+      ensureMoonVisuals(true);
+      craft.name = "Apolo CSM";
+      const rv = P.coeToRV(6621, 0.0001, 0, 0, 0, 351.9, earth.mu);
+      craft.r = rv.r;
+      craft.v = rv.v;
+      mission.moonInitPhase = 114.7 * P.DEG2RAD;
+      mission.dvCapacity = 5500;
+      mission.steps = [
+        { id: 1, name: "TLI (Inyección Translunar)", trigger: "time", triggerVal: 120, dir: "prograde", dv: 3121, status: "pending" },
+        { id: 2, name: "LOI (Captura Lunar)", trigger: "lunar_pe", triggerVal: 0, dir: "retrograde", dv: 880, status: "pending" },
+        { id: 3, name: "DOI (Descenso Orbital)", trigger: "time_after_prev", triggerVal: 1200, dir: "retrograde", dv: 650, status: "pending" },
+        { id: 4, name: "PDI (Aterrizaje Suave)", trigger: "lunar_land", triggerVal: 45, dir: "retrograde", dv: 0, status: "pending" }
+      ];
+      mission.nextStepId = 5;
+      camera.position.set(160, 260, 290);
+      controls.target.set(60, 0, -100);
+      addFlightLog("Misión Apolo (Aterrizaje Lunar) cargada");
+    }
+
+    mission.dvRemaining = mission.dvCapacity;
+    mission.dvUsed = 0;
+    mission.groundAscentActive = false;
+    mission.prevVrEarth = P.vecDot(craft.r, craft.v);
     mission.prevVrMoon = 0;
+    closeNodeEditor();
 
-    // Secuencia de encendidos estilo KSP
-    mission.steps = [
-      { id: 1, name: "TLI (Inyección Translunar)", trigger: "time", triggerVal: 120, dir: "prograde", dv: 3121, status: "pending" },
-      { id: 2, name: "LOI (Captura Lunar)", trigger: "lunar_pe", triggerVal: 0, dir: "retrograde", dv: 880, status: "pending" },
-      { id: 3, name: "DOI (Descenso Orbital)", trigger: "time_after_prev", triggerVal: 1200, dir: "retrograde", dv: 650, status: "pending" },
-      { id: 4, name: "PDI (Aterrizaje Suave)", trigger: "lunar_land", triggerVal: 45, dir: "retrograde", dv: 0, status: "pending" }
-    ];
-    mission.nextStepId = 5;
-
-    updateOrbitCurve(sat);
-    renderSatList();
-    syncSlidersFromActiveSat();
-    renderMissionSteps();
+    setMissionVisualsVisible(true);
+    updateMissionCraftOrbit();
     updateMissionPrediction();
-
-    // Activar pestaña Misiones y encuadrar vista Tierra-Luna
-    state.playing = true;
-    document.getElementById("play-icon").textContent = "❚❚";
-    setWarpUI(500);
-    camera.position.set(160, 260, 290);
-    controls.target.set(60, 0, -100);
+    renderMissionSteps();
+    updateMissionHUD();
     controls.update();
 
-    addLog("Misión Apolo iniciada (4 encendidos programados)");
-    updateMissionHUD();
+    state.playing = true;
+    document.getElementById("play-icon").textContent = "❚❚";
+    setWarpUI(type === "ground" ? 10 : 500);
+  }
+
+  function updateMissionCraftOrbit() {
+    const craft = mission.craft;
+    if (!craft) return;
+    const earth = P.BODIES.earth;
+    const scaleM = 6.0 / earth.radius;
+    craft.coe = P.rvToCOE(craft.r, craft.v, earth.mu);
+    const pts = P.sampleOrbitPoints(craft.coe, earth.mu, 180).map((r) => eciToThree(r, scaleM));
+    craft.orbitLine.geometry.dispose();
+    craft.orbitLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
   }
 
   function updateMissionPrediction() {
-    const sat = getActiveSat();
-    if (!sat || !mission.moonActive || !mission.predLine) return;
-    const duration = mission.inMoonSoi ? 14400 : 480000;
-    const step = mission.inMoonSoi ? 180 : 3200;
+    const craft = mission.craft;
+    if (!craft || !mission.predLine) return;
+    const earth = P.BODIES.earth;
+    const scaleM = 6.0 / earth.radius;
+    const duration = mission.inMoonSoi ? 14400 : (mission.moonActive ? 480000 : 45000);
+    const step = mission.inMoonSoi ? 180 : (mission.moonActive ? 3200 : 450);
+
     const res = P.predictTrajectory(
-      { r: sat.r, v: sat.v },
-      state.simTime,
+      { r: craft.r, v: craft.v },
+      mission.simTime,
       duration,
       step,
-      state.body,
-      { useJ2: state.useJ2, j2Scale: state.j2Scale, useMoon: true },
-      mission.moonInitPhase
+      earth,
+      { useJ2: state.useJ2, j2Scale: state.j2Scale, useMoon: mission.moonActive },
+      mission.moonInitPhase,
+      mission.steps
     );
-    const pts = res.points.map((r) => eciToThree(r, state.scale));
+    mission.predTimes = res.pointTimes || [];
+    mission.predStates = res.pointStates || [];
+    const pts = res.points.map((r) => eciToThree(r, scaleM));
     mission.predLine.geometry.dispose();
     mission.predLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
     mission.predLine.computeLineDistances();
-  }
 
-  function evaluateMissionSequencer(sat, moonSt, dt) {
-    if (!moonSt) return;
-    const rRel = P.vecSub(sat.r, moonSt.r);
-    const vRel = P.vecSub(sat.v, moonSt.v);
-    const distMoon = P.vecNorm(rRel);
-    const altMoon = distMoon - P.MOON_SYSTEM.radius;
-    const vRelMag = P.vecNorm(vRel);
-
-    mission.moonDistKm = distMoon;
-    mission.moonAltKm = altMoon;
-    mission.moonRelVelKmS = vRelMag;
-    const wasInSoi = mission.inMoonSoi;
-    mission.inMoonSoi = distMoon <= P.MOON_SYSTEM.soi;
-    if (mission.inMoonSoi && !wasInSoi) {
-      addLog("Entrada en la Esfera de Influencia (SOI) de la LUNA");
-      if (state.timeWarp > 5000) setWarpUI(2000);
+    // Marcador de Nodo de Maniobra 3D (primer burn predicho)
+    if (res.burnMarkers && res.burnMarkers.length > 0 && mission.nodeMarker) {
+      const bm = res.burnMarkers[0];
+      mission.nodeMarker.position.copy(eciToThree(bm.r, scaleM));
+      mission.nodeMarker.userData.hasNode = true;
+      mission.nodeMarker.visible = state.appMode === "mission";
+      mission.nodeLabel.dataset.txt = `Nodo: ${bm.name.split(" ")[0]} (${bm.dv} m/s)`;
+    } else if (mission.nodeMarker) {
+      mission.nodeMarker.userData.hasNode = false;
+      mission.nodeMarker.visible = false;
     }
 
-    const vrEarth = P.vecDot(sat.r, sat.v);
-    const vrMoon = P.vecDot(rRel, vRel);
+    // Marcador de Aproximación Mínima Lunar (CA)
+    mission.caDistKm = res.minMoonDist;
+    if (mission.moonActive && res.closestPoint && isFinite(res.minMoonDist) && res.minMoonDist < 180000 && mission.caMarker) {
+      mission.caMarker.position.copy(eciToThree(res.closestPoint, scaleM));
+      mission.caMarker.userData.hasCA = true;
+      mission.caMarker.visible = state.appMode === "mission";
+      mission.caLabel.dataset.txt = `CA ${formatKm(Math.max(0, res.minMoonDist - P.MOON_SYSTEM.radius))}`;
+    } else if (mission.caMarker) {
+      mission.caMarker.userData.hasCA = false;
+      mission.caMarker.visible = false;
+    }
+  }
+
+  function warpToNextManeuver() {
+    const next = mission.steps.find((s) => s.status === "pending");
+    if (!next) {
+      addFlightLog("No hay más nodos pendientes.");
+      return;
+    }
+    mission.warpToNext = true;
+    state.playing = true;
+    document.getElementById("play-icon").textContent = "❚❚";
+    if (next.trigger === "time") {
+      const rem = next.triggerVal - mission.simTime;
+      setWarpUI(rem > 20000 ? 20000 : rem > 2000 ? 5000 : rem > 200 ? 500 : 100);
+    } else {
+      setWarpUI(mission.inMoonSoi ? 500 : 20000);
+    }
+    addFlightLog(`Warp automático hacia: ${next.name}`);
+  }
+
+  function evaluateMissionSequencer(craft, moonSt, dt) {
+    let distMoon = Infinity, altMoon = Infinity, vRelMag = 0;
+    let rRel = null, vRel = null;
+    if (moonSt) {
+      rRel = P.vecSub(craft.r, moonSt.r);
+      vRel = P.vecSub(craft.v, moonSt.v);
+      distMoon = P.vecNorm(rRel);
+      altMoon = distMoon - P.MOON_SYSTEM.radius;
+      vRelMag = P.vecNorm(vRel);
+      mission.moonDistKm = distMoon;
+      mission.moonAltKm = altMoon;
+      mission.moonRelVelKmS = vRelMag;
+
+      const wasInSoi = mission.inMoonSoi;
+      mission.inMoonSoi = distMoon <= P.MOON_SYSTEM.soi;
+      if (mission.inMoonSoi && !wasInSoi) {
+        addFlightLog("Entrada en SOI de la LUNA");
+        if (state.timeWarp > 2000) setWarpUI(500);
+        mission.warpToNext = false;
+      }
+    }
+
+    const vrEarth = P.vecDot(craft.r, craft.v);
+    const vrMoon = moonSt ? P.vecDot(rRel, vRel) : 0;
 
     const nextStep = mission.steps.find((s) => s.status === "pending");
     if (!nextStep) {
@@ -1787,54 +2170,67 @@
     }
 
     // Seguridad de Warp al acercarse a un encendido
-    if (nextStep.trigger === "time" && Math.abs(state.simTime - nextStep.triggerVal) < 25 && state.timeWarp > 100) {
+    if (nextStep.trigger === "time" && Math.abs(mission.simTime - nextStep.triggerVal) < 25 && state.timeWarp > 100) {
       setWarpUI(100);
+      mission.warpToNext = false;
     }
     if (nextStep.trigger === "lunar_pe" && mission.inMoonSoi && altMoon < 15000 && state.timeWarp > 500) {
       setWarpUI(500);
+      mission.warpToNext = false;
     }
 
     let triggered = false;
-    if (nextStep.trigger === "time") {
-      if (state.simTime >= nextStep.triggerVal) triggered = true;
-    } else if (nextStep.trigger === "time_after_prev") {
-      if (state.simTime >= mission.lastStepDoneTime + nextStep.triggerVal) triggered = true;
-    } else if (nextStep.trigger === "ap") {
-      if (mission.prevVrEarth > 0 && vrEarth <= 0) triggered = true;
-    } else if (nextStep.trigger === "pe") {
-      if (mission.prevVrEarth < 0 && vrEarth >= 0) triggered = true;
-    } else if (nextStep.trigger === "lunar_pe") {
-      if (mission.inMoonSoi && mission.prevVrMoon < 0 && vrMoon >= 0) triggered = true;
-      // Seguridad si la trayectoria apunta directo a impacto lunar
-      if (mission.inMoonSoi && altMoon < 450 && vrMoon < 0) triggered = true;
-    } else if (nextStep.trigger === "lunar_land") {
-      if (mission.inMoonSoi && altMoon < (nextStep.triggerVal || 45)) {
-        // Descenso propulsado automático suave (PDI)
-        mission.pdiActive = true;
-        if (state.timeWarp > 100) setWarpUI(10);
-        sat.burnTimer = 0.25;
+    if (nextStep.trigger === "ground_ascent") {
+      // Despegue desde la superficie con Gravity Turn estilo KSP hasta alcanzar el apogeo objetivo
+      const earth = P.BODIES.earth;
+      const rMag = P.vecNorm(craft.r);
+      const altKm = Math.max(0, rMag - earth.radius);
+      const targetApKm = nextStep.triggerVal || 250;
+      const coeNow = P.rvToCOE(craft.r, craft.v, earth.mu);
+      const apAltKm = coeNow.isBound ? (coeNow.ra - earth.radius) : Infinity;
 
-        // Frenado proporcional a la altitud para asegurar aterrizaje suave
-        const desiredSpeed = Math.max(0.002, Math.sqrt(2 * 0.00162 * Math.max(altMoon, 0)) * 0.55);
-        if (vRelMag > desiredSpeed) {
-          const decel = Math.min(vRelMag - desiredSpeed, 0.04 * dt);
-          const vNew = P.vecScale(vRel, (vRelMag - decel) / Math.max(vRelMag, 1e-6));
-          sat.v = P.vecAdd(moonSt.v, vNew);
-        }
+      if (apAltKm >= targetApKm) {
+        mission.groundAscentActive = false;
+        nextStep.status = "done";
+        mission.lastStepDoneTime = mission.simTime;
+        addFlightLog(`MECO: Apogeo ${apAltKm.toFixed(0)} km alcanzado. Planeando hasta Ap...`);
+        renderMissionSteps();
+        updateMissionCraftOrbit();
+        updateMissionPrediction();
+        setWarpUI(100);
+      } else {
+        mission.groundAscentActive = true;
+        if (state.timeWarp > 10) setWarpUI(10);
+        craft.burnTimer = 0.25;
 
-        if (altMoon <= 0.6) {
-          const nDir = P.vecScale(rRel, 1 / Math.max(distMoon, 1e-6));
-          mission.landedOffset = P.vecScale(nDir, P.MOON_SYSTEM.radius + 0.05);
-          sat.r = P.vecAdd(moonSt.r, mission.landedOffset);
-          sat.v = moonSt.v.slice();
-          mission.landedOnMoon = true;
-          mission.pdiActive = false;
-          nextStep.status = "done";
-          mission.lastStepDoneTime = state.simTime;
-          setWarpUI(1);
-          addLog("🌕 ¡ATERRIZAJE EXITOSO EN LA SUPERFICIE LUNAR!");
-          renderMissionSteps();
-          updateMissionHUD();
+        // Vector radial hacia arriba (zenith) y tangencial Este (dirección de lanzamiento)
+        const up = P.vecScale(craft.r, 1 / Math.max(rMag, 1e-6));
+        const east = P.vecScale([-up[1], up[0], 0], 1 / Math.max(Math.hypot(up[0], up[1]), 1e-6));
+
+        // Pitch: 90° vertical en tierra -> 0° horizontal Este a los 110 km
+        const frac = Math.min(1, altKm / 110);
+        const pitchRad = (1 - Math.pow(frac, 0.72)) * (Math.PI / 2);
+        const cosP = Math.cos(pitchRad);
+        const sinP = Math.sin(pitchRad);
+        const dir = [
+          up[0] * sinP + east[0] * cosP,
+          up[1] * sinP + east[1] * cosP,
+          up[2] * sinP + east[2] * cosP
+        ];
+
+        // Empuje continuo (~3.2G = 0.032 km/s²) con consumo real de Δv
+        const accel = 0.032;
+        const dvStep = accel * dt;
+        const dvSpentMs = Math.min(dvStep * 1000, mission.dvRemaining);
+        if (dvSpentMs > 0) {
+          const dvActual = dvSpentMs / 1000;
+          craft.v = [
+            craft.v[0] + dir[0] * dvActual,
+            craft.v[1] + dir[1] * dvActual,
+            craft.v[2] + dir[2] * dvActual
+          ];
+          mission.dvRemaining = Math.max(0, mission.dvRemaining - dvSpentMs);
+          mission.dvUsed += dvSpentMs;
         }
       }
       mission.prevVrEarth = vrEarth;
@@ -1842,30 +2238,117 @@
       return;
     }
 
-    if (triggered && nextStep.trigger !== "lunar_land") {
-      const dvKm = nextStep.dv / 1000;
-      const dPro = nextStep.dir === "prograde" ? dvKm : nextStep.dir === "retrograde" ? -dvKm : 0;
-      const dNorm = nextStep.dir === "normal" ? dvKm : nextStep.dir === "antinormal" ? -dvKm : 0;
-      const dRad = nextStep.dir === "radialout" ? dvKm : nextStep.dir === "radialin" ? -dvKm : 0;
-
-      let res;
-      if (mission.inMoonSoi) {
-        res = P.applyRelativeBurn(sat, moonSt.r, moonSt.v, dPro, dNorm, dRad);
-      } else {
-        res = P.applyImpulsiveBurn(sat, dPro, dNorm, dRad);
+    if (nextStep.trigger === "auto_circ") {
+      if (mission.prevVrEarth > 0 && vrEarth <= 0) {
+        const earth = P.BODIES.earth;
+        const rMag = P.vecNorm(craft.r);
+        const vMag = P.vecNorm(craft.v);
+        const vCirc = Math.sqrt(earth.mu / Math.max(rMag, 1));
+        const dvKm = Math.min(vCirc - vMag, mission.dvRemaining / 1000);
+        const res = P.applyImpulsiveBurn(craft, dvKm, 0, 0);
+        craft.r = res.r;
+        craft.v = res.v;
+        craft.burnTimer = 1.2;
+        const dvMs = Math.abs(dvKm) * 1000;
+        mission.dvRemaining = Math.max(0, mission.dvRemaining - dvMs);
+        mission.dvUsed += dvMs;
+        nextStep.dv = Math.round(dvMs);
+        nextStep.status = "done";
+        mission.lastStepDoneTime = mission.simTime;
+        mission.warpToNext = false;
+        updateMissionCraftOrbit();
+        updateMissionPrediction();
+        renderMissionSteps();
+        addFlightLog(`⭕ Órbita cerrada! Circularización (${dvMs.toFixed(0)} m/s)`);
+        setWarpUI(100);
       }
-      sat.r = res.r;
-      sat.v = res.v;
-      sat.burnTimer = 1.1;
+      mission.prevVrEarth = vrEarth;
+      mission.prevVrMoon = vrMoon;
+      return;
+    }
+
+    if (nextStep.trigger === "time" && mission.simTime >= nextStep.triggerVal) triggered = true;
+    else if (nextStep.trigger === "time_after_prev" && mission.simTime >= mission.lastStepDoneTime + nextStep.triggerVal) triggered = true;
+    else if (nextStep.trigger === "ap" && mission.prevVrEarth > 0 && vrEarth <= 0) triggered = true;
+    else if (nextStep.trigger === "pe" && mission.prevVrEarth < 0 && vrEarth >= 0) triggered = true;
+    else if (nextStep.trigger === "lunar_pe" && moonSt && mission.inMoonSoi) {
+      if ((mission.prevVrMoon < 0 && vrMoon >= 0) || (altMoon < 450 && vrMoon < 0)) triggered = true;
+    } else if (nextStep.trigger === "lunar_land" && moonSt && mission.inMoonSoi && altMoon < (nextStep.triggerVal || 45)) {
+      mission.pdiActive = true;
+      if (state.timeWarp > 100) setWarpUI(10);
+      craft.burnTimer = 0.25;
+
+      const desiredSpeed = Math.max(0.002, Math.sqrt(2 * 0.00162 * Math.max(altMoon, 0)) * 0.55);
+      if (vRelMag > desiredSpeed) {
+        const decel = Math.min(vRelMag - desiredSpeed, 0.04 * dt);
+        const dvSpentMs = decel * 1000;
+        mission.dvRemaining = Math.max(0, mission.dvRemaining - dvSpentMs);
+        mission.dvUsed += dvSpentMs;
+        const vNew = P.vecScale(vRel, (vRelMag - decel) / Math.max(vRelMag, 1e-6));
+        craft.v = P.vecAdd(moonSt.v, vNew);
+      }
+
+      if (altMoon <= 0.6) {
+        const nDir = P.vecScale(rRel, 1 / Math.max(distMoon, 1e-6));
+        mission.landedOffset = P.vecScale(nDir, P.MOON_SYSTEM.radius + 0.05);
+        craft.r = P.vecAdd(moonSt.r, mission.landedOffset);
+        craft.v = moonSt.v.slice();
+        mission.landedOnMoon = true;
+        mission.pdiActive = false;
+        mission.warpToNext = false;
+        nextStep.status = "done";
+        mission.lastStepDoneTime = mission.simTime;
+        setWarpUI(1);
+        addFlightLog("🌕 ¡ATERRIZAJE EXITOSO EN LA SUPERFICIE LUNAR!");
+        renderMissionSteps();
+        updateMissionHUD();
+      }
+      mission.prevVrEarth = vrEarth;
+      mission.prevVrMoon = vrMoon;
+      return;
+    }
+
+    if (triggered && nextStep.trigger !== "lunar_land") {
+      let dPro = 0, dNorm = 0, dRad = 0;
+      let rawDvMs = nextStep.dv || 0;
+      if (nextStep.dir === "custom3d") {
+        const p = nextStep.dvPro || 0;
+        const n = nextStep.dvNorm || 0;
+        const r = nextStep.dvRad || 0;
+        rawDvMs = Math.sqrt(p * p + n * n + r * r);
+        const scale = rawDvMs > mission.dvRemaining && rawDvMs > 0 ? mission.dvRemaining / rawDvMs : 1;
+        dPro = (p * scale) / 1000;
+        dNorm = (n * scale) / 1000;
+        dRad = (r * scale) / 1000;
+        rawDvMs *= scale;
+      } else {
+        rawDvMs = Math.min(nextStep.dv || 0, mission.dvRemaining);
+        const dvKm = rawDvMs / 1000;
+        dPro = nextStep.dir === "prograde" ? dvKm : nextStep.dir === "retrograde" ? -dvKm : 0;
+        dNorm = nextStep.dir === "normal" ? dvKm : nextStep.dir === "antinormal" ? -dvKm : 0;
+        dRad = nextStep.dir === "radialout" ? dvKm : nextStep.dir === "radialin" ? -dvKm : 0;
+      }
+
+      const res = (mission.inMoonSoi && moonSt)
+        ? P.applyRelativeBurn(craft, moonSt.r, moonSt.v, dPro, dNorm, dRad)
+        : P.applyImpulsiveBurn(craft, dPro, dNorm, dRad);
+
+      craft.r = res.r;
+      craft.v = res.v;
+      craft.burnTimer = 1.1;
+      mission.dvRemaining = Math.max(0, mission.dvRemaining - rawDvMs);
+      mission.dvUsed += rawDvMs;
+      mission.warpToNext = false;
       nextStep.status = "done";
-      mission.lastStepDoneTime = state.simTime;
-      updateOrbitCurve(sat);
+      if (mission.editingNodeId === nextStep.id) closeNodeEditor();
+      mission.lastStepDoneTime = mission.simTime;
+      updateMissionCraftOrbit();
       updateMissionPrediction();
       renderMissionSteps();
-      addLog(`✓ ${nextStep.name} (${nextStep.dir.toUpperCase()} ${nextStep.dv} m/s)`);
+      addFlightLog(`✓ ${nextStep.name} (${rawDvMs.toFixed(0)} m/s)`);
 
-      if (nextStep.id === 1 && state.timeWarp < 5000) {
-        setWarpUI(5000); // Acelerar crucero translunar
+      if (nextStep.id === 1 && mission.moonActive && mission.presetType !== "ground" && state.timeWarp < 5000) {
+        setWarpUI(5000);
       }
     }
 
@@ -1874,29 +2357,22 @@
   }
 
   function addCustomMissionStep() {
-    const name = (document.getElementById("step-name").value || "").trim() || `Encendido ${mission.nextStepId}`;
-    const trigger = document.getElementById("step-trigger").value;
-    const triggerVal = parseFloat(document.getElementById("step-trigger-val").value) || 0;
-    const dir = document.getElementById("step-dir").value;
-    const dv = parseFloat(document.getElementById("step-dv").value) || 0;
+    const name = (document.getElementById("mp-step-name").value || "").trim() || `Nodo ${mission.nextStepId}`;
+    const trigger = document.getElementById("mp-step-trigger").value;
+    const triggerVal = parseFloat(document.getElementById("mp-step-trigger-val").value) || 0;
+    const dir = document.getElementById("mp-step-dir").value;
+    const dv = parseFloat(document.getElementById("mp-step-dv").value) || 0;
 
-    mission.steps.push({
-      id: mission.nextStepId++,
-      name,
-      trigger,
-      triggerVal,
-      dir,
-      dv,
-      status: "pending"
-    });
-    document.getElementById("step-name").value = "";
+    mission.steps.push({ id: mission.nextStepId++, name, trigger, triggerVal, dir, dv, status: "pending" });
+    document.getElementById("mp-step-name").value = "";
     renderMissionSteps();
-    addLog(`Programado: ${name} (${dv} m/s)`);
+    updateMissionPrediction();
+    addFlightLog(`Nodo añadido: ${name} (${dv} m/s)`);
   }
 
   function renderMissionSteps() {
-    const list = document.getElementById("mission-steps-list");
-    document.getElementById("mission-step-count").textContent = `${mission.steps.length} pasos`;
+    const list = document.getElementById("mp-steps-list");
+    document.getElementById("mp-step-count").textContent = `${mission.steps.length} pasos`;
     if (mission.steps.length === 0) {
       list.innerHTML = `<div class="log-empty">No hay encendidos programados.</div>`;
       return;
@@ -1904,8 +2380,10 @@
 
     const firstPending = mission.steps.find((s) => s.status === "pending");
     const trigLabel = (s) => {
-      if (s.trigger === "time") return `T+${s.triggerVal}s`;
-      if (s.trigger === "time_after_prev") return `+${s.triggerVal}s tras anterior`;
+      if (s.trigger === "ground_ascent") return `Despegue → Ap ${s.triggerVal || 250} km`;
+      if (s.trigger === "auto_circ") return "En Apogeo (Auto-Circ.)";
+      if (s.trigger === "time") return `T+${Math.round(s.triggerVal)}s`;
+      if (s.trigger === "time_after_prev") return `+${s.triggerVal}s tras ant.`;
       if (s.trigger === "ap") return "En Apogeo";
       if (s.trigger === "pe") return "En Perigeo";
       if (s.trigger === "lunar_pe") return "Periápside Lunar";
@@ -1919,56 +2397,293 @@
       const cls = step.status === "done" ? "done" : isActive ? "active" : "";
       const badgeCls = step.status === "done" ? "done" : isActive ? "active" : "pending";
       const badgeTxt = step.status === "done" ? "OK ✓" : isActive ? "SIGUIENTE" : "PEND.";
+      const isSpecial = step.trigger === "lunar_land" || step.trigger === "ground_ascent" || step.trigger === "auto_circ";
+      const descDv = step.dir === "custom3d"
+        ? `3-Ejes · ${Math.round(step.dv)} m/s`
+        : `${step.dir} ${Math.round(step.dv)} m/s`;
 
       const el = document.createElement("div");
       el.className = `mission-step ${cls}`;
       el.innerHTML = `
         <div class="step-body">
           <div class="step-title">${step.name}</div>
-          <div class="step-meta">${trigLabel(step)} · ${step.trigger === "lunar_land" ? "Auto-PDI" : `${step.dir} ${step.dv} m/s`}</div>
+          <div class="step-meta">${trigLabel(step)} · ${isSpecial ? "Automático" : descDv}</div>
+          ${step.status !== "done" && !isSpecial ? `
+            <div class="step-inline-controls">
+              <button class="step-tweak-btn" data-delta="-50">-50</button>
+              <button class="step-tweak-btn" data-delta="-10">-10</button>
+              <button class="step-tweak-btn" data-delta="10">+10</button>
+              <button class="step-tweak-btn" data-delta="50">+50</button>
+            </div>
+          ` : ""}
         </div>
         <div class="step-actions">
           <span class="step-badge ${badgeCls}">${badgeTxt}</span>
           ${step.status !== "done" ? `<button class="sat-del" title="Eliminar">×</button>` : ""}
         </div>
       `;
+
+      // Clic en el paso abre el editor flotante KSP de 3 ejes
+      el.addEventListener("click", (e) => {
+        if (e.target.classList.contains("step-tweak-btn") || e.target.classList.contains("sat-del")) return;
+        if (step.status !== "done" && !isSpecial) {
+          openNodeEditor(step.id);
+        }
+      });
+
+      el.querySelectorAll(".step-tweak-btn").forEach((b) => {
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const d = parseFloat(b.dataset.delta);
+          if (step.dir === "custom3d") {
+            step.dvPro = (step.dvPro || 0) + d;
+            step.dv = Math.sqrt(step.dvPro ** 2 + (step.dvNorm || 0) ** 2 + (step.dvRad || 0) ** 2);
+          } else {
+            step.dv = Math.max(0, (step.dv || 0) + d);
+          }
+          renderMissionSteps();
+          updateMissionPrediction();
+          updateMissionHUD();
+          if (mission.editingNodeId === step.id) syncNodeEditorUI(step);
+        });
+      });
+
       const del = el.querySelector(".sat-del");
       if (del) {
-        del.addEventListener("click", () => {
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (mission.editingNodeId === step.id) closeNodeEditor();
           mission.steps = mission.steps.filter((x) => x.id !== step.id);
           renderMissionSteps();
+          updateMissionPrediction();
+          updateMissionHUD();
         });
       }
       list.appendChild(el);
     });
   }
 
-  function updateMissionHUD() {
-    const soiBadge = document.getElementById("mission-soi-badge");
-    const box = document.getElementById("mission-status-box");
-    if (!soiBadge || !box) return;
+  /* =====================================================================
+     NODO KSP INTERACTIVO: CLIC EN LA ÓRBITA 3D + EDITOR FLOTANTE 3 EJES
+     ===================================================================== */
+  function stepTo3D(step) {
+    if (step.dir === "custom3d") return step;
+    const dv = step.dv || 0;
+    step.dvPro = step.dir === "prograde" ? dv : step.dir === "retrograde" ? -dv : 0;
+    step.dvNorm = step.dir === "normal" ? dv : step.dir === "antinormal" ? -dv : 0;
+    step.dvRad = step.dir === "radialout" ? dv : step.dir === "radialin" ? -dv : 0;
+    step.dir = "custom3d";
+    return step;
+  }
 
-    if (!mission.moonActive) {
-      soiBadge.textContent = state.body.name.toUpperCase();
-      box.className = "mission-status-box tabular";
-      box.innerHTML = `Modo estándar activo. Pulsa <strong>Apolo</strong> para activar la Luna y la secuencia de aterrizaje.`;
-      return;
+  function syncNodeEditorUI(step) {
+    const pro = Math.round(step.dvPro || 0);
+    const norm = Math.round(step.dvNorm || 0);
+    const rad = Math.round(step.dvRad || 0);
+    const tot = Math.round(Math.sqrt(pro * pro + norm * norm + rad * rad));
+    document.getElementById("kne-title").textContent = step.name;
+    document.getElementById("kne-time").textContent = step.trigger === "time"
+      ? `T+${formatTimeShort(step.triggerVal)}`
+      : step.trigger.toUpperCase();
+    document.getElementById("kne-total-dv").textContent = `${tot} m/s`;
+    document.getElementById("kne-pro").value = Math.max(-3500, Math.min(3500, pro));
+    document.getElementById("kne-norm").value = Math.max(-2000, Math.min(2000, norm));
+    document.getElementById("kne-rad").value = Math.max(-2000, Math.min(2000, rad));
+    document.getElementById("kne-pro-val").textContent = `${pro >= 0 ? "+" : ""}${pro} m/s`;
+    document.getElementById("kne-norm-val").textContent = `${norm >= 0 ? "+" : ""}${norm} m/s`;
+    document.getElementById("kne-rad-val").textContent = `${rad >= 0 ? "+" : ""}${rad} m/s`;
+  }
+
+  function openNodeEditor(stepId) {
+    const step = mission.steps.find((s) => s.id === stepId);
+    if (!step) return;
+    stepTo3D(step);
+    mission.editingNodeId = stepId;
+    syncNodeEditorUI(step);
+    document.getElementById("ksp-node-editor").style.display = "block";
+  }
+
+  function closeNodeEditor() {
+    mission.editingNodeId = null;
+    const el = document.getElementById("ksp-node-editor");
+    if (el) el.style.display = "none";
+  }
+
+  function bindNodeEditorAndRaycaster() {
+    const applyAxis = () => {
+      const step = mission.steps.find((s) => s.id === mission.editingNodeId);
+      if (!step) return;
+      step.dvPro = parseFloat(document.getElementById("kne-pro").value) || 0;
+      step.dvNorm = parseFloat(document.getElementById("kne-norm").value) || 0;
+      step.dvRad = parseFloat(document.getElementById("kne-rad").value) || 0;
+      step.dv = Math.sqrt(step.dvPro ** 2 + step.dvNorm ** 2 + step.dvRad ** 2);
+      syncNodeEditorUI(step);
+      renderMissionSteps();
+      updateMissionPrediction();
+      updateMissionHUD();
+    };
+
+    document.getElementById("kne-pro").addEventListener("input", applyAxis);
+    document.getElementById("kne-norm").addEventListener("input", applyAxis);
+    document.getElementById("kne-rad").addEventListener("input", applyAxis);
+    document.getElementById("kne-close").addEventListener("click", closeNodeEditor);
+
+    document.getElementById("kne-del").addEventListener("click", () => {
+      if (mission.editingNodeId === null) return;
+      mission.steps = mission.steps.filter((x) => x.id !== mission.editingNodeId);
+      closeNodeEditor();
+      renderMissionSteps();
+      updateMissionPrediction();
+      updateMissionHUD();
+    });
+
+    document.getElementById("kne-warp").addEventListener("click", warpToNextManeuver);
+
+    document.getElementById("kne-circ").addEventListener("click", () => {
+      const step = mission.steps.find((s) => s.id === mission.editingNodeId);
+      if (!step || !mission.predTimes.length || !mission.predStates.length) return;
+      // Buscar estado predicho más cercano al instante del nodo
+      let bestIdx = 0;
+      let bestDiff = Infinity;
+      const targetT = step.trigger === "time" ? step.triggerVal : mission.simTime;
+      for (let i = 0; i < mission.predTimes.length; i++) {
+        const d = Math.abs(mission.predTimes[i] - targetT);
+        if (d < bestDiff) { bestDiff = d; bestIdx = i; }
+      }
+      const st = mission.predStates[bestIdx];
+      const rMag = P.vecNorm(st.r);
+      const vMag = P.vecNorm(st.v);
+      const vCirc = Math.sqrt(P.BODIES.earth.mu / Math.max(rMag, 1));
+      step.dvPro = Math.round((vCirc - vMag) * 1000);
+      step.dvNorm = 0;
+      step.dvRad = 0;
+      step.dv = Math.abs(step.dvPro);
+      syncNodeEditorUI(step);
+      renderMissionSteps();
+      updateMissionPrediction();
+      updateMissionHUD();
+      addFlightLog(`⭕ ${step.name} ajustado para circularizar (${step.dvPro >= 0 ? "+" : ""}${step.dvPro} m/s)`);
+    });
+
+    // Raycaster: clic directo sobre la órbita predicha 3D en modo Misiones KSP
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let downX = 0, downY = 0;
+
+    renderer.domElement.addEventListener("pointerdown", (e) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    });
+
+    renderer.domElement.addEventListener("pointerup", (e) => {
+      if (state.appMode !== "mission" || !mission.predLine || !mission.predTimes.length) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return; // Fue arrastre de cámara
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+      // Tolerancia de clic escalada según distancia de cámara
+      const camDist = camera.position.distanceTo(controls.target);
+      raycaster.params.Line.threshold = Math.max(0.8, camDist * 0.032);
+      raycaster.setFromCamera(mouse, camera);
+
+      const hits = raycaster.intersectObject(mission.predLine);
+      if (hits.length > 0 && typeof hits[0].index === "number") {
+        const idx = Math.min(mission.predTimes.length - 1, hits[0].index);
+        const tNode = Math.max(mission.simTime + 5, Math.round(mission.predTimes[idx]));
+        const newStep = {
+          id: mission.nextStepId++,
+          name: `Nodo KSP #${mission.nextStepId - 1}`,
+          trigger: "time",
+          triggerVal: tNode,
+          dir: "custom3d",
+          dvPro: 0,
+          dvNorm: 0,
+          dvRad: 0,
+          dv: 0,
+          status: "pending"
+        };
+        mission.steps.push(newStep);
+        mission.steps.sort((a, b) => {
+          if (a.status === "done" && b.status !== "done") return -1;
+          if (b.status === "done" && a.status !== "done") return 1;
+          if (a.trigger === "time" && b.trigger === "time") return a.triggerVal - b.triggerVal;
+          return a.id - b.id;
+        });
+        renderMissionSteps();
+        updateMissionPrediction();
+        openNodeEditor(newStep.id);
+        addFlightLog(`✦ Creado ${newStep.name} en T+${formatTimeShort(tNode)}`);
+      }
+    });
+  }
+
+  function updateMissionHUD() {
+    if (!mission.craft) return;
+    const earth = P.BODIES.earth;
+    const craft = mission.craft;
+    const coe = craft.coe;
+    const altEarth = coe.rMag - earth.radius;
+
+    // Presupuesto Δv / Combustible
+    const planned = mission.steps
+      .filter((s) => s.status === "pending" && s.trigger !== "lunar_land" && s.trigger !== "ground_ascent" && s.trigger !== "auto_circ")
+      .reduce((acc, s) => acc + (s.dv || 0), 0);
+    const pct = Math.max(0, Math.min(100, (mission.dvRemaining / Math.max(mission.dvCapacity, 1)) * 100));
+    document.getElementById("mp-fuel-bar").style.width = pct.toFixed(1) + "%";
+    document.getElementById("mp-fuel-text").textContent = `${mission.dvRemaining.toFixed(0)} m/s`;
+    document.getElementById("mp-dv-planned").textContent = `${planned.toFixed(0)} m/s`;
+    document.getElementById("mp-dv-used").textContent = `${mission.dvUsed.toFixed(0)} m/s`;
+
+    // Ángulo de fase lunar respecto a la nave
+    let phaseDegTxt = "—";
+    if (mission.moonActive) {
+      const mNow = P.getMoonState(mission.simTime, mission.moonInitPhase);
+      const satAng = Math.atan2(craft.r[1], craft.r[0]);
+      let diff = ((mNow.angle - satAng) * P.RAD2DEG) % 360;
+      if (diff < 0) diff += 360;
+      phaseDegTxt = diff.toFixed(1) + "°";
     }
 
+    const soiBadge = document.getElementById("mp-soi-badge");
+    const banner = document.getElementById("mp-status-banner");
     if (mission.landedOnMoon) {
       soiBadge.textContent = "SUPERFICIE LUNA";
-      box.className = "mission-status-box tabular landed";
-      box.innerHTML = `🌕 <strong>¡Misión completada!</strong><br/>La nave ha aterrizado suavemente en la superficie lunar.`;
-      return;
+      banner.className = "status-banner status-ok";
+      banner.textContent = "🌕 ATERRIZAJE EXITOSO EN LA LUNA";
+      document.getElementById("mp-tele-alt").textContent = "0 km";
+      document.getElementById("mp-tele-vel").textContent = "0.000 km/s";
+    } else if (mission.moonActive && mission.inMoonSoi) {
+      soiBadge.textContent = "SOI LUNA";
+      banner.className = mission.pdiActive ? "status-banner status-warn" : "status-banner status-ok";
+      banner.textContent = mission.pdiActive ? "DESCENSO PROPULSADO (PDI)" : "ÓRBITA / VUELO LUNAR";
+      document.getElementById("mp-tele-alt").textContent = formatKm(Math.max(0, mission.moonAltKm));
+      document.getElementById("mp-tele-vel").textContent = mission.moonRelVelKmS.toFixed(3) + " km/s";
+    } else if (mission.groundAscentActive) {
+      soiBadge.textContent = "ASCENSO TIERRA";
+      banner.className = "status-banner status-warn";
+      banner.textContent = "🚀 DESPEGUE · GRAVITY TURN";
+      document.getElementById("mp-tele-alt").textContent = formatKm(Math.max(0, altEarth));
+      document.getElementById("mp-tele-vel").textContent = coe.vMag.toFixed(3) + " km/s";
+    } else {
+      soiBadge.textContent = "SOI TIERRA";
+      banner.className = planned > mission.dvRemaining ? "status-banner status-danger" : "status-banner status-ok";
+      banner.textContent = planned > mission.dvRemaining
+        ? "ALERTA · Δv INSUFICIENTE"
+        : "MISIÓN EN CURSO · EN TRAYECTORIA";
+      document.getElementById("mp-tele-alt").textContent = formatKm(altEarth);
+      document.getElementById("mp-tele-vel").textContent = coe.vMag.toFixed(3) + " km/s";
     }
 
-    soiBadge.textContent = mission.inMoonSoi ? "SOI LUNA" : "SOI TIERRA";
-    box.className = "mission-status-box tabular";
-    const next = mission.steps.find((s) => s.status === "pending");
-    box.innerHTML =
-      `Dist. Luna: <strong>${formatKm(mission.moonDistKm)}</strong><br/>` +
-      `Alt. Luna: <strong>${formatKm(Math.max(0, mission.moonAltKm))}</strong><br/>` +
-      `Próx. paso: <strong>${next ? next.name : "Completado"}</strong>`;
+    document.getElementById("mp-tele-moondist").textContent = mission.moonActive ? formatKm(mission.moonDistKm) : "N/A";
+    document.getElementById("mp-tele-moonalt").textContent = mission.moonActive ? formatKm(Math.max(0, mission.moonAltKm)) : "N/A";
+    document.getElementById("mp-tele-phase").textContent = phaseDegTxt;
+    document.getElementById("mp-tele-ca").textContent = (mission.moonActive && isFinite(mission.caDistKm))
+      ? formatKm(Math.max(0, mission.caDistKm - P.MOON_SYSTEM.radius))
+      : "—";
+    document.getElementById("mp-tele-ap").textContent = formatKm(coe.ra - earth.radius);
+    document.getElementById("mp-tele-pe").textContent = formatKm(coe.rp - earth.radius);
   }
 
   window.addEventListener("DOMContentLoaded", init);
