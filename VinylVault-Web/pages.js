@@ -1918,6 +1918,22 @@ function renderTracking(root) {
     renderTracking(root);
   });
 
+  // Asegurar que las portadas de las audiciones visibles estén hidratadas (evita cuadros vacíos)
+  const missingTrackCovs = [];
+  sortedChron.forEach(p => {
+    const v = state.vinyls.find(x => x.id === p.vinyl_id);
+    if (v?.cover_image && !v.cover_image.startsWith('http') && !v.cover_image.startsWith('blob:') && !state.signedUrls[v.cover_image]) {
+      missingTrackCovs.push(v.cover_image);
+    }
+  });
+  if (missingTrackCovs.length > 0 && !root.dataset.trackCovLoading) {
+    root.dataset.trackCovLoading = '1';
+    hydrateCoverUrls(missingTrackCovs).then((changed) => {
+      delete root.dataset.trackCovLoading;
+      if (changed && state.page === 'tracking') renderTracking(root);
+    }).catch(() => { delete root.dataset.trackCovLoading; });
+  }
+
   const ctx = document.getElementById('chart-track');
   if (ctx && fPlays.length) {
     if (state.trackTab === 'cum') {
@@ -3197,11 +3213,18 @@ function renderSettings(root) {
     const loadAdminUsers = async () => {
       state.adminUsersLoading = true;
       renderSettings(root);
-      const { data, error } = await sb.functions.invoke('admin-users', { body: { action: 'list' } });
+      const [uRes, arRes, fbRes] = await Promise.all([
+        sb.functions.invoke('admin-users', { body: { action: 'list' } }),
+        sb.from('access_requests').select('*').order('created_at', { ascending: false }),
+        sb.from('feedback_reports').select('*').order('created_at', { ascending: false })
+      ]);
       state.adminUsersLoading = false;
       state.adminUsersLoaded = true;
-      if (error) showToast('Error cargando usuarios: ' + error.message);
-      else state.adminUsers = data?.users || [];
+      if (uRes.error) showToast('Error cargando usuarios: ' + uRes.error.message);
+      else state.adminUsers = uRes.data?.users || [];
+      if (!arRes.error && Array.isArray(arRes.data)) state.accessRequests = arRes.data;
+      if (!fbRes.error && Array.isArray(fbRes.data)) state.feedbackReports = fbRes.data;
+      if (typeof updateSidebar === 'function') updateSidebar();
       if (state.page === 'settings' && state.settingsTab === 'admin') renderSettings(root);
     };
     if (!state.adminUsersLoaded && !state.adminUsersLoading) loadAdminUsers();

@@ -239,7 +239,7 @@ function isSmallFormat(fmt) {
   return f.includes('7"') || f.includes('7 ') || f.includes('10"') || f.includes('single');
 }
 
-const APP_VERSION_WEB = '3.6.2';
+const APP_VERSION_WEB = '3.6.3';
 
 function buildDatalistHtml(id, values) {
   const uniq = Array.from(new Set(values.map(v => String(v || '').trim()).filter(Boolean)))
@@ -440,37 +440,42 @@ async function hydrateCoverUrls(pathList) {
 
   if (missing.length === 0) return;
 
-  // 2. Descargar solo las portadas que no están aún en caché local
-  const { data: signed } = await sb.storage.from('covers').createSignedUrls(missing, 3600);
-  if (!signed || signed.length === 0) return;
+  // 2. Descargar solo las portadas que no están aún en caché local (nunca debe romper loadAllData/reloadTables)
+  try {
+    const { data: signed, error: signErr } = await sb.storage.from('covers').createSignedUrls(missing, 3600);
+    if (signErr || !signed || signed.length === 0) return false;
 
-  if (!cache) {
     const expAt = Date.now() + 3600 * 1000;
+    let updatedAny = false;
     signed.forEach(s => {
       if (s.path && s.signedUrl) {
         state.signedUrls[s.path] = s.signedUrl;
         state.signedUrlExp[s.path] = expAt;
+        updatedAny = true;
       }
     });
-    return;
-  }
 
-  // Descargar en bloques de 6 y guardar en Cache Storage para que nunca vuelvan a consumir Egress
-  const batchSize = 6;
-  for (let i = 0; i < signed.length; i += batchSize) {
-    const slice = signed.slice(i, i + batchSize);
-    await Promise.all(slice.map(async (s) => {
-      if (!s.path || !s.signedUrl) return;
-      try {
-        const r = await fetch(s.signedUrl);
-        if (!r.ok) return;
-        const blob = await r.blob();
-        if (blob && blob.size > 0) await cachePutCover(s.path, blob);
-      } catch (_) {
-        state.signedUrls[s.path] = s.signedUrl;
-        state.signedUrlExp[s.path] = Date.now() + 3600 * 1000;
-      }
-    }));
+    if (!cache) return updatedAny;
+
+    // Descargar en bloques de 6 y guardar en Cache Storage para que nunca vuelvan a consumir Egress
+    const batchSize = 6;
+    for (let i = 0; i < signed.length; i += batchSize) {
+      const slice = signed.slice(i, i + batchSize);
+      await Promise.all(slice.map(async (s) => {
+        if (!s.path || !s.signedUrl) return;
+        try {
+          const r = await fetch(s.signedUrl);
+          if (!r.ok) return;
+          const blob = await r.blob();
+          if (blob && blob.size > 0) await cachePutCover(s.path, blob);
+        } catch (_) {
+          /* Ya tenemos s.signedUrl asignado como fallback */
+        }
+      }));
+    }
+    return updatedAny;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -959,6 +964,7 @@ function setupAuthUI() {
   if (bHid) bHid.onclick = () => {
     state.showHidden = !state.showHidden;
     applyHiddenVisibility();
+    applySyncedSettingsAndDerived();
     checkNowPlayingFromHistory();
     renderAll();
     showToast(state.showHidden ? 'Mostrando vinilos ocultos' : 'Vinilos ocultos escondidos');
@@ -997,23 +1003,40 @@ function openFeedbackModal() {
   document.getElementById('fb-cancel').onclick = closeModal;
   document.getElementById('f-fb').onsubmit = async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    const form = e.target;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const fd = new FormData(form);
     const kind = fd.get('kind') || 'bug';
     const message = String(fd.get('message') || '').trim();
-    if (!message || !state.user) return;
-    const { error } = await sb.from('feedback_reports').insert({
-      user_id: state.user.id,
-      user_email: state.user.email || '',
-      kind,
-      message,
-      app_platform: 'web',
-      app_version: APP_VERSION_WEB,
-      status: 'open'
-    });
-    if (error) return showToast('Error enviando feedback: ' + error.message);
-    closeModal();
-    showToast('¡Gracias! Tu mensaje ha sido enviado al administrador.');
-    if (state.isAdmin) await loadAllData();
+    if (!message) return showToast('Escribe una descripción antes de enviar');
+    if (!state.user || state.isDemo) return showToast('Inicia sesión para enviar bugs o sugerencias');
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Enviando...'; }
+    try {
+      const row = {
+        user_id: state.user.id,
+        user_email: state.user.email || '',
+        kind,
+        message,
+        app_platform: 'web',
+        app_version: APP_VERSION_WEB,
+        status: 'open'
+      };
+      let res = await sb.from('feedback_reports').insert(row);
+      if (res.error && /fetch|network|timeout/i.test(res.error.message || '')) {
+        await new Promise(r => setTimeout(r, 500));
+        res = await sb.from('feedback_reports').insert(row);
+      }
+      if (res.error) {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Enviar'; }
+        return showToast('Error enviando feedback: ' + res.error.message);
+      }
+      closeModal();
+      showToast('¡Gracias! Tu mensaje ha sido enviado al administrador.');
+      if (state.isAdmin) await reloadTables(['feedback_reports']);
+    } catch (err) {
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Enviar'; }
+      showToast('Error de red al enviar feedback. Inténtalo de nuevo.');
+    }
   };
 }
 
@@ -1205,10 +1228,14 @@ function applySyncedSettingsAndDerived() {
   }
 
   const playMap = {};
-  state.plays.forEach(p => {
+  (state.allPlays.length ? state.allPlays : state.plays).forEach(p => {
     if (!playMap[p.vinyl_id]) playMap[p.vinyl_id] = { count: 0, last: '' };
     playMap[p.vinyl_id].count++;
     if (p.played_at > playMap[p.vinyl_id].last) playMap[p.vinyl_id].last = p.played_at;
+  });
+  (state.allVinyls || []).forEach(v => {
+    v.play_count = playMap[v.id]?.count || 0;
+    v.last_played = playMap[v.id]?.last || '';
   });
   state.vinyls.forEach(v => {
     v.play_count = playMap[v.id]?.count || 0;
@@ -1277,67 +1304,82 @@ async function reloadTables(tables) {
 
   set.forEach(t => { if (fetchMap[t]) jobs.push(fetchMap[t]()); });
   if (jobs.length === 0) return;
-  await Promise.all(jobs);
+  try {
+    await Promise.all(jobs);
+  } catch (_) {}
 
   if (set.has('vinyls') || set.has('plays') || set.has('storage_items')) {
     applyHiddenVisibility();
   }
+  applySyncedSettingsAndDerived();
+  checkNowPlayingFromHistory();
+  renderAll();
+
   if (set.has('vinyls') || set.has('artist_images')) {
     const paths = [];
     if (set.has('vinyls')) state.allVinyls.forEach(v => { if (v.cover_image) paths.push(v.cover_image); });
     if (set.has('artist_images')) Object.values(state.artistImages).forEach(p => { if (p) paths.push(p); });
-    await hydrateCoverUrls(paths);
+    const changed = await hydrateCoverUrls(paths);
+    if (changed) renderAll();
   }
-
-  applySyncedSettingsAndDerived();
-  checkNowPlayingFromHistory();
-  renderAll();
 }
 
 /* ==================== DATA LOADING (ALL 17 TABLES) ==================== */
 async function loadAllData(isLocalMutation = true) {
   if (isLocalMutation) bumpSyncRev();
-  const [
-    vRes, pRes, pdRes, ttRes, shRes, phRes,
-    tcRes, tvRes, vtlRes, ctRes, vctRes,
-    aiRes, suRes, ssRes, siRes, stRes
-  ] = await Promise.all([
-    sb.from('vinyls').select('*').order('id'),
-    sb.from('plays').select('*').order('played_at', { ascending: true }),
-    sb.from('play_devices').select('*'),
-    sb.from('turntables').select('*').order('id'),
-    sb.from('stylus_history').select('*').order('installed_at', { ascending: false }),
-    sb.from('price_history').select('*').order('recorded_at', { ascending: true }),
-    sb.from('tag_categories').select('*').order('name'),
-    sb.from('tag_values').select('*').order('value'),
-    sb.from('vinyl_tag_links').select('*'),
-    sb.from('custom_tags').select('*').order('name'),
-    sb.from('vinyl_custom_tags').select('*'),
-    sb.from('artist_images').select('*'),
-    sb.from('storage_units').select('*').order('sort_order'),
-    sb.from('storage_shelves').select('*').order('sort_order'),
-    sb.from('storage_items').select('*').order('position'),
-    sb.from('app_settings').select('*')
-  ]);
+  let vRes, pRes, pdRes, ttRes, shRes, phRes, tcRes, tvRes, vtlRes, ctRes, vctRes, aiRes, suRes, ssRes, siRes, stRes;
+  try {
+    [
+      vRes, pRes, pdRes, ttRes, shRes, phRes,
+      tcRes, tvRes, vtlRes, ctRes, vctRes,
+      aiRes, suRes, ssRes, siRes, stRes
+    ] = await Promise.all([
+      sb.from('vinyls').select('*').order('id'),
+      sb.from('plays').select('*').order('played_at', { ascending: true }),
+      sb.from('play_devices').select('*'),
+      sb.from('turntables').select('*').order('id'),
+      sb.from('stylus_history').select('*').order('installed_at', { ascending: false }),
+      sb.from('price_history').select('*').order('recorded_at', { ascending: true }),
+      sb.from('tag_categories').select('*').order('name'),
+      sb.from('tag_values').select('*').order('value'),
+      sb.from('vinyl_tag_links').select('*'),
+      sb.from('custom_tags').select('*').order('name'),
+      sb.from('vinyl_custom_tags').select('*'),
+      sb.from('artist_images').select('*'),
+      sb.from('storage_units').select('*').order('sort_order'),
+      sb.from('storage_shelves').select('*').order('sort_order'),
+      sb.from('storage_items').select('*').order('position'),
+      sb.from('app_settings').select('*')
+    ]);
+  } catch (_) {
+    applySyncedSettingsAndDerived();
+    checkNowPlayingFromHistory();
+    renderAll();
+    return;
+  }
 
-  state.allVinyls = vRes.data || [];
-  state.allPlays = pRes.data || [];
-  state.playDevices = pdRes.data || [];
-  state.turntables = ttRes.data || [];
-  state.stylusHistory = shRes.data || [];
-  state.priceHistory = phRes.data || [];
-  state.tagCategories = tcRes.data || [];
-  state.tagValues = tvRes.data || [];
-  state.vinylTagLinks = vtlRes.data || [];
-  state.customTags = ctRes.data || [];
-  state.vinylCustomTags = vctRes.data || [];
-  state.artistImages = {};
-  (aiRes.data || []).forEach(r => { state.artistImages[r.artist_name.toLowerCase()] = r.image_path; });
-  state.storageUnits = suRes.data || [];
-  state.storageShelves = ssRes.data || [];
-  state.allStorageItems = siRes.data || [];
-  state.settings = {};
-  (stRes.data || []).forEach(r => { state.settings[r.key] = r.val; });
+  if (!vRes.error && Array.isArray(vRes.data)) state.allVinyls = vRes.data;
+  if (!pRes.error && Array.isArray(pRes.data)) state.allPlays = pRes.data;
+  if (!pdRes.error && Array.isArray(pdRes.data)) state.playDevices = pdRes.data;
+  if (!ttRes.error && Array.isArray(ttRes.data)) state.turntables = ttRes.data;
+  if (!shRes.error && Array.isArray(shRes.data)) state.stylusHistory = shRes.data;
+  if (!phRes.error && Array.isArray(phRes.data)) state.priceHistory = phRes.data;
+  if (!tcRes.error && Array.isArray(tcRes.data)) state.tagCategories = tcRes.data;
+  if (!tvRes.error && Array.isArray(tvRes.data)) state.tagValues = tvRes.data;
+  if (!vtlRes.error && Array.isArray(vtlRes.data)) state.vinylTagLinks = vtlRes.data;
+  if (!ctRes.error && Array.isArray(ctRes.data)) state.customTags = ctRes.data;
+  if (!vctRes.error && Array.isArray(vctRes.data)) state.vinylCustomTags = vctRes.data;
+  if (!aiRes.error && Array.isArray(aiRes.data)) {
+    state.artistImages = {};
+    aiRes.data.forEach(r => { state.artistImages[r.artist_name.toLowerCase()] = r.image_path; });
+  }
+  if (!suRes.error && Array.isArray(suRes.data)) state.storageUnits = suRes.data;
+  if (!ssRes.error && Array.isArray(ssRes.data)) state.storageShelves = ssRes.data;
+  if (!siRes.error && Array.isArray(siRes.data)) state.allStorageItems = siRes.data;
+  if (!stRes.error && Array.isArray(stRes.data)) {
+    state.settings = {};
+    stRes.data.forEach(r => { state.settings[r.key] = r.val; });
+  }
   applyHiddenVisibility();
 
   if (state.isAdmin) {
@@ -1345,19 +1387,21 @@ async function loadAllData(isLocalMutation = true) {
       sb.from('access_requests').select('*').order('created_at', { ascending: false }),
       sb.from('feedback_reports').select('*').order('created_at', { ascending: false })
     ]);
-    state.accessRequests = arRes.data || [];
-    state.feedbackReports = fbRes.data || [];
+    if (!arRes.error && Array.isArray(arRes.data)) state.accessRequests = arRes.data;
+    if (!fbRes.error && Array.isArray(fbRes.data)) state.feedbackReports = fbRes.data;
   }
+
+  // Calcular derivados (play_count, last_played, ajustes) y pintar ANTES de hidratar portadas
+  applySyncedSettingsAndDerived();
+  checkNowPlayingFromHistory();
+  renderAll();
 
   // Hidratar portadas desde Cache Storage persistente (0 bytes de Egress en recargas)
   const coverPaths = [];
   state.allVinyls.forEach(v => { if (v.cover_image) coverPaths.push(v.cover_image); });
   Object.values(state.artistImages).forEach(p => { if (p) coverPaths.push(p); });
-  await hydrateCoverUrls(coverPaths);
-
-  applySyncedSettingsAndDerived();
-  checkNowPlayingFromHistory();
-  renderAll();
+  const coversUpdated = await hydrateCoverUrls(coverPaths);
+  if (coversUpdated) renderAll();
 }
 
 function checkNowPlayingFromHistory() {
@@ -1776,7 +1820,7 @@ function renderInspectorPanel(v) {
       </div>
       <div class="spec-cell">
         <div class="spec-k">CONSERVACIÓN / USO</div>
-        <div class="spec-v" style="font-size:13px">${esc(v.cond || 'NM')} · ${state.playTimeMode ? fmtDur(v.play_count * (v.duration_minutes || 40)) : `${v.play_count} plays`}</div>
+        <div class="spec-v" style="font-size:13px">${esc(v.cond || 'NM')} · ${state.playTimeMode ? fmtDur((v.play_count || 0) * (v.duration_minutes || 40)) : `${v.play_count || 0} plays`}</div>
       </div>
     </div>
   `;
@@ -2036,7 +2080,7 @@ function renderCollection(root, isWishlist) {
           <td style="color:var(--green)">${v.current_price > 0 ? fmtMoney(v.current_price) : '-'}</td>
           <td>${isWishlist
             ? `${v.desired_price > 0 ? fmtMoney(v.desired_price) : '-'} · <strong style="color:${pr[1]}">${pr[0]}</strong>`
-            : (state.playTimeMode ? fmtDur(v.play_count * (v.duration_minutes || 40)) : v.play_count)}</td>
+            : (state.playTimeMode ? fmtDur((v.play_count || 0) * (v.duration_minutes || 40)) : (v.play_count || 0))}</td>
         </tr>`;
       }).join('')}</tbody>
     </table></div>` : `
@@ -2084,7 +2128,7 @@ function renderCollection(root, isWishlist) {
           ` : `
             <div class="v-sub">
               <span>${v.year || '-'} · ${esc(v.format || 'LP')}</span>
-              <span>${state.playTimeMode ? fmtDur(v.play_count * (v.duration_minutes || 40)) : `${v.play_count} plays`}</span>
+              <span>${state.playTimeMode ? fmtDur((v.play_count || 0) * (v.duration_minutes || 40)) : `${v.play_count || 0} plays`}</span>
             </div>
           `}
         </div>
@@ -2479,7 +2523,7 @@ function openVinylDetailModal(vid) {
             </div>
             <div class="spec-cell">
               <div class="spec-k">ESCUCHAS ACUMULADAS</div>
-              <div class="spec-v" style="color:var(--accent)">${v.play_count} plays (${fmtDur(v.play_count * (v.duration_minutes || 40))})</div>
+              <div class="spec-v" style="color:var(--accent)">${v.play_count || 0} plays (${fmtDur((v.play_count || 0) * (v.duration_minutes || 40))})</div>
             </div>
           </div>
 
@@ -2938,9 +2982,13 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
       };
 
       let vid = v?.id;
-      if (isEdit) await sb.from('vinyls').update(payload).eq('id', vid);
-      else {
-        const { data } = await sb.from('vinyls').insert(payload).select().single();
+      bumpSyncRev();
+      if (isEdit) {
+        const { error: uErr } = await sb.from('vinyls').update(payload).eq('id', vid);
+        if (uErr) { showToast('Error guardando vinilo: ' + uErr.message); return; }
+      } else {
+        const { data, error: iErr } = await sb.from('vinyls').insert(payload).select().single();
+        if (iErr) { showToast('Error añadiendo vinilo: ' + iErr.message); return; }
         vid = data?.id;
       }
       if (vid) {
