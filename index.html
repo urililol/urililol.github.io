@@ -13,6 +13,7 @@
       --bg: #f8f9fc;
       --dot: #dde2ee;
       --surface: #ffffff;
+      --surface-soft: #f3f5fa;
       --text: #111827;
       --muted: #6b7280;
       --border: #e5e7eb;
@@ -29,26 +30,27 @@
       /* Dorado para destacados */
       --gold: #d97706;
       --gold-bright: #f59e0b;
-      --gold-border: rgba(245, 158, 11, 0.68);
+      --gold-border: rgba(245, 158, 11, 0.65);
       --gold-bg: #fffbeb;
       --gold-pill-bg: #fef3c7;
       --gold-pill-text: #b45309;
-      --gold-shadow: 0 8px 28px rgba(245, 158, 11, 0.16);
-      --gold-shadow-hover: 0 20px 42px rgba(245, 158, 11, 0.3);
+      --gold-shadow: 0 10px 30px rgba(245, 158, 11, 0.14);
+      --gold-shadow-hover: 0 20px 44px rgba(245, 158, 11, 0.28);
     }
 
     [data-theme="dark"] {
-      --bg: #0d1017;
-      --dot: #1f2536;
-      --surface: #151924;
+      --bg: #0c0f16;
+      --dot: #1d2333;
+      --surface: #141925;
+      --surface-soft: #1a2030;
       --text: #f3f4f6;
       --muted: #9ca3af;
-      --border: #252b3b;
+      --border: #242b3d;
       --shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
       --shadow-hover: 0 18px 36px rgba(0, 0, 0, 0.55);
-      --pill-bg: #1e2438;
+      --pill-bg: #1e253b;
       --pill-text: #a5b4fc;
-      --meta-bg: #1f2536;
+      --meta-bg: #1f2638;
       --meta-text: #cbd5e1;
       --win-bg: #0c2a42;
       --win-text: #7dd3fc;
@@ -57,12 +59,12 @@
       /* Dorado modo oscuro */
       --gold: #fbbf24;
       --gold-bright: #f59e0b;
-      --gold-border: rgba(251, 191, 36, 0.58);
-      --gold-bg: #1f1a10;
+      --gold-border: rgba(251, 191, 36, 0.52);
+      --gold-bg: #1e1910;
       --gold-pill-bg: rgba(245, 158, 11, 0.18);
       --gold-pill-text: #fcd34d;
-      --gold-shadow: 0 8px 28px rgba(245, 158, 11, 0.14);
-      --gold-shadow-hover: 0 20px 42px rgba(245, 158, 11, 0.3);
+      --gold-shadow: 0 10px 30px rgba(245, 158, 11, 0.12);
+      --gold-shadow-hover: 0 20px 44px rgba(245, 158, 11, 0.28);
     }
 
     * {
@@ -82,16 +84,16 @@
     }
 
     .container {
-      max-width: 1120px;
+      max-width: 1140px;
       margin: 0 auto;
-      padding: 36px 20px 80px;
+      padding: 28px 20px 84px;
     }
 
-    /* Barra tema */
+    /* Barra superior de tema */
     .topbar {
       display: flex;
       justify-content: flex-end;
-      margin-bottom: 12px;
+      margin-bottom: 6px;
     }
 
     .theme-btn {
@@ -100,7 +102,7 @@
       color: var(--text);
       border-radius: 999px;
       padding: 8px 14px;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
@@ -115,19 +117,19 @@
       border-color: var(--accent);
     }
 
-    /* Cabecera estilo neal.fun */
+    /* Cabecera compacta */
     header {
       text-align: center;
-      margin-bottom: 32px;
+      margin-bottom: 30px;
     }
 
     .logo {
       font-family: 'Space Grotesk', sans-serif;
-      font-size: clamp(2.5rem, 6vw, 4rem);
+      font-size: clamp(2.8rem, 6vw, 4.2rem);
       font-weight: 700;
-      letter-spacing: -0.04em;
-      line-height: 1.05;
-      background: linear-gradient(135deg, #6366f1 0%, #ec4899 50%, #f59e0b 100%);
+      letter-spacing: -0.045em;
+      line-height: 1;
+      background: linear-gradient(135deg, #6366f1 0%, #ec4899 52%, #f59e0b 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
@@ -135,138 +137,126 @@
     }
 
     .subtitle {
-      margin-top: 12px;
-      font-size: 1.08rem;
+      margin-top: 10px;
+      font-size: 1.05rem;
       color: var(--muted);
-      max-width: 540px;
+      max-width: 560px;
       margin-inline: auto;
       line-height: 1.5;
     }
 
-    .counter {
-      display: inline-block;
+    .stats-bar {
       margin-top: 14px;
-      padding: 5px 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .stat-pill {
+      padding: 5px 13px;
       border-radius: 999px;
       background: var(--pill-bg);
       color: var(--pill-text);
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       font-weight: 700;
     }
 
-    /* Controles */
-    .controls {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 16px;
-      margin-bottom: 40px;
-    }
-
-    .type-tabs {
-      display: inline-flex;
-      padding: 5px;
-      gap: 4px;
-      border-radius: 14px;
+    /* Barra única de navegación + buscador */
+    .toolbar {
       background: var(--surface);
       border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 12px 14px;
       box-shadow: var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 42px;
     }
 
-    .type-tab {
-      border: none;
+    .nav-pills {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .nav-pill {
+      border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
       font-family: inherit;
-      font-size: 0.9rem;
+      font-size: 0.86rem;
       font-weight: 700;
-      padding: 9px 18px;
-      border-radius: 10px;
+      padding: 8px 13px;
+      border-radius: 11px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: all 0.2s ease;
+      transition: all 0.18s ease;
     }
 
-    .type-tab:hover {
+    .nav-pill:hover {
+      background: var(--surface-soft);
       color: var(--text);
     }
 
-    .type-tab.active {
+    .nav-pill.active {
       background: var(--accent);
       color: #ffffff;
-      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.28);
+    }
+
+    .nav-pill.gold-pill.active {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35);
     }
 
     .search-wrap {
       position: relative;
-      width: 100%;
-      max-width: 440px;
+      flex: 1;
+      min-width: 210px;
+      max-width: 300px;
     }
 
     .search-wrap span {
       position: absolute;
-      left: 16px;
+      left: 13px;
       top: 50%;
       transform: translateY(-50%);
       opacity: 0.55;
+      font-size: 0.9rem;
       pointer-events: none;
     }
 
     .search-input {
       width: 100%;
-      padding: 13px 18px 13px 44px;
-      border-radius: 14px;
+      padding: 9px 14px 9px 37px;
+      border-radius: 11px;
       border: 1.5px solid var(--border);
-      background: var(--surface);
+      background: var(--surface-soft);
       color: var(--text);
       font-family: inherit;
-      font-size: 0.96rem;
+      font-size: 0.9rem;
       outline: none;
-      box-shadow: var(--shadow);
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
     }
 
     .search-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
-    }
-
-    .filters {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 8px;
-    }
-
-    .filter-btn {
-      padding: 7px 15px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
       background: var(--surface);
-      color: var(--muted);
-      font-family: inherit;
-      font-size: 0.86rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.18s ease;
-    }
-
-    .filter-btn:hover {
-      color: var(--text);
       border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
     }
 
-    .filter-btn.active {
-      background: var(--accent);
-      color: #ffffff;
-      border-color: var(--accent);
-    }
-
-    /* Secciones */
+    /* Secciones por categoría */
     .section {
-      margin-bottom: 56px;
+      margin-bottom: 48px;
     }
 
     .section:last-of-type {
@@ -277,12 +267,12 @@
       display: flex;
       align-items: center;
       gap: 12px;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
 
     .section-title {
       font-family: 'Space Grotesk', sans-serif;
-      font-size: 1.45rem;
+      font-size: 1.38rem;
       font-weight: 700;
       letter-spacing: -0.02em;
       display: inline-flex;
@@ -292,7 +282,7 @@
     }
 
     .section-count {
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       font-weight: 700;
       padding: 3px 10px;
       border-radius: 999px;
@@ -306,7 +296,7 @@
       background: var(--border);
     }
 
-    /* Cabecera sección Destacados en dorado */
+    /* Cabecera sección Destacados */
     .section-header.featured-header .section-title {
       background: linear-gradient(135deg, #d97706 0%, #f59e0b 55%, #fbbf24 100%);
       -webkit-background-clip: text;
@@ -325,20 +315,28 @@
       background: linear-gradient(90deg, var(--gold-border), transparent);
     }
 
-    /* Cuadrícula y tarjetas */
+    /* Cuadrículas */
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 22px;
+    }
+
+    /* Destacados en 2 columnas panorámicas */
+    .grid-featured {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
       gap: 24px;
     }
 
+    /* Tarjetas */
     .card {
       display: flex;
       flex-direction: column;
       color: inherit;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 22px;
+      border-radius: 20px;
       overflow: hidden;
       box-shadow: var(--shadow);
       transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
@@ -348,7 +346,7 @@
     }
 
     .card:hover {
-      transform: translateY(-7px);
+      transform: translateY(-6px);
       box-shadow: var(--shadow-hover);
       border-color: rgba(99, 102, 241, 0.45);
     }
@@ -356,7 +354,7 @@
     /* Tarjeta Destacada en dorado */
     .card.featured {
       border: 1.5px solid var(--gold-border);
-      background: linear-gradient(180deg, var(--gold-bg) 0%, var(--surface) 45%);
+      background: linear-gradient(180deg, var(--gold-bg) 0%, var(--surface) 46%);
       box-shadow: var(--gold-shadow);
     }
 
@@ -366,7 +364,8 @@
     }
 
     .card-banner {
-      height: 155px;
+      aspect-ratio: 16 / 9;
+      width: 100%;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -379,11 +378,11 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
-      transition: transform 0.35s ease;
+      transition: transform 0.38s ease;
     }
 
     .card:hover .card-banner img {
-      transform: scale(1.06);
+      transform: scale(1.05);
     }
 
     .card-emoji {
@@ -394,7 +393,7 @@
     }
 
     .card:hover .card-emoji {
-      transform: scale(1.16) rotate(-5deg);
+      transform: scale(1.15) rotate(-5deg);
     }
 
     .badge-featured {
@@ -403,33 +402,30 @@
       left: 12px;
       background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 55%, #d97706 100%);
       color: #1c1917;
-      font-size: 0.7rem;
+      font-size: 0.69rem;
       font-weight: 800;
       letter-spacing: 0.06em;
       padding: 4px 11px;
       border-radius: 999px;
       box-shadow: 0 4px 12px rgba(245, 158, 11, 0.45);
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
     }
 
     .badge-new {
       position: absolute;
       top: 12px;
       right: 12px;
-      background: #111827;
+      background: rgba(17, 24, 39, 0.84);
+      backdrop-filter: blur(6px);
       color: #ffffff;
-      font-size: 0.7rem;
+      font-size: 0.69rem;
       font-weight: 800;
       letter-spacing: 0.06em;
       padding: 4px 10px;
       border-radius: 999px;
-      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
     }
 
     .card-body {
-      padding: 20px 22px 22px;
+      padding: 18px 20px 20px;
       display: flex;
       flex-direction: column;
       flex: 1;
@@ -444,10 +440,10 @@
     }
 
     .card-cat {
-      font-size: 0.73rem;
+      font-size: 0.72rem;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       color: var(--accent);
       background: var(--pill-bg);
       padding: 3px 9px;
@@ -460,7 +456,7 @@
     }
 
     .meta-pill {
-      font-size: 0.73rem;
+      font-size: 0.72rem;
       font-weight: 700;
       padding: 3px 9px;
       border-radius: 8px;
@@ -478,22 +474,22 @@
 
     .card-title {
       font-family: 'Space Grotesk', sans-serif;
-      font-size: 1.3rem;
+      font-size: 1.28rem;
       font-weight: 700;
-      margin-bottom: 8px;
+      margin-bottom: 7px;
       line-height: 1.25;
     }
 
     .card-desc {
-      font-size: 0.93rem;
+      font-size: 0.92rem;
       color: var(--muted);
-      line-height: 1.5;
+      line-height: 1.55;
       flex: 1;
     }
 
-    /* Botones de acción en todas las tarjetas (Abrir/Descargar + Detalles) */
+    /* Botones de acción */
     .card-actions {
-      margin-top: 18px;
+      margin-top: 16px;
       padding-top: 14px;
       border-top: 1px solid var(--border);
       display: flex;
@@ -518,7 +514,7 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.25);
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.24);
       transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
     }
 
@@ -530,8 +526,7 @@
 
     .card.featured .action-primary {
       background: linear-gradient(135deg, #f59e0b, #d97706);
-      color: #ffffff;
-      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.32);
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.3);
     }
 
     .card.featured .action-primary:hover {
@@ -560,7 +555,7 @@
       font-size: 0.84rem;
       font-weight: 700;
       cursor: pointer;
-      transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+      transition: transform 0.18s ease, border-color 0.18s ease, color 0.18s ease;
     }
 
     .action-details:hover {
@@ -576,16 +571,16 @@
 
     .empty {
       text-align: center;
-      padding: 60px 20px;
+      padding: 64px 20px;
       color: var(--muted);
-      font-size: 1.05rem;
+      font-size: 1.02rem;
     }
 
     footer {
       text-align: center;
-      margin-top: 64px;
+      margin-top: 68px;
       color: var(--muted);
-      font-size: 0.88rem;
+      font-size: 0.86rem;
     }
 
     /* ================= MODAL DE DETALLES ================= */
@@ -698,7 +693,6 @@
       padding: 22px 24px 24px;
     }
 
-    /* Galería dentro del modal */
     .gallery-stage {
       position: relative;
       width: 100%;
@@ -746,12 +740,10 @@
       align-items: center;
       justify-content: center;
       backdrop-filter: blur(4px);
-      transition: background 0.15s ease, transform 0.15s ease;
     }
 
     .gallery-nav:hover {
       background: rgba(17, 24, 39, 0.92);
-      transform: translateY(-50%) scale(1.08);
     }
 
     .gallery-prev { left: 12px; }
@@ -767,7 +759,6 @@
       font-weight: 700;
       padding: 4px 10px;
       border-radius: 999px;
-      backdrop-filter: blur(4px);
     }
 
     .gallery-thumbs {
@@ -789,7 +780,6 @@
       opacity: 0.65;
       padding: 0;
       background: none;
-      transition: opacity 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
     }
 
     .gallery-thumb img {
@@ -816,7 +806,7 @@
     }
 
     .modal-desc {
-      font-size: 0.98rem;
+      font-size: 0.97rem;
       line-height: 1.65;
       color: var(--text);
       white-space: pre-line;
@@ -862,10 +852,16 @@
       padding: 11px 22px;
     }
 
-    @media (max-width: 520px) {
-      .type-tab {
-        padding: 8px 12px;
-        font-size: 0.84rem;
+    @media (max-width: 720px) {
+      .toolbar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .search-wrap {
+        max-width: none;
+      }
+      .grid-featured {
+        grid-template-columns: 1fr;
       }
       .modal-head, .modal-body, .modal-foot {
         padding-inline: 16px;
@@ -884,55 +880,19 @@
 
     <header>
       <h1 class="logo">uri</h1>
-      <p class="subtitle">Colección de juegos, experimentos, herramientas web y apps de escritorio.</p>
-      <div class="counter" id="appCounter">0 apps</div>
+      <p class="subtitle">Biblioteca personal de juegos, simuladores, herramientas web y aplicaciones de escritorio.</p>
+      <div class="stats-bar" id="statsBar"></div>
     </header>
 
-    <div class="controls">
-      <div class="type-tabs" id="typeTabs">
-        <button class="type-tab active" data-type="all">✨ Todo</button>
-        <button class="type-tab" data-type="web">🌐 Web</button>
-        <button class="type-tab" data-type="desktop">💻 Escritorio</button>
-      </div>
-
+    <div class="toolbar">
+      <div class="nav-pills" id="navPills"></div>
       <div class="search-wrap">
         <span>🔍</span>
-        <input type="text" id="searchInput" class="search-input" placeholder="Buscar una app..." />
+        <input type="text" id="searchInput" class="search-input" placeholder="Buscar proyecto..." />
       </div>
-
-      <div class="filters" id="filters"></div>
     </div>
 
-    <main id="content">
-      <section class="section" id="featuredSection" style="display:none;">
-        <div class="section-header featured-header">
-          <h2 class="section-title">⭐ Destacados</h2>
-          <span class="section-count" id="featuredCount">0</span>
-          <div class="section-line"></div>
-        </div>
-        <div class="grid" id="featuredGrid"></div>
-      </section>
-
-      <section class="section" id="webSection">
-        <div class="section-header">
-          <h2 class="section-title">🌐 Apps Web</h2>
-          <span class="section-count" id="webCount">0</span>
-          <div class="section-line"></div>
-        </div>
-        <div class="grid" id="webGrid"></div>
-      </section>
-
-      <section class="section" id="desktopSection">
-        <div class="section-header">
-          <h2 class="section-title">💻 Apps de Escritorio</h2>
-          <span class="section-count" id="desktopCount">0</span>
-          <div class="section-line"></div>
-        </div>
-        <div class="grid" id="desktopGrid"></div>
-      </section>
-
-      <div class="empty" id="emptyState" style="display:none;"></div>
-    </main>
+    <main id="content"></main>
 
     <footer>
       Hecho por uri (urililol) · Alojado gratis en GitHub Pages
@@ -955,52 +915,102 @@
   </div>
 
   <script>
+    // Iconos automáticos para cada categoría (puedes añadir nuevas categorías sin tocar nada más)
+    const CATEGORY_ICONS = {
+      "Juegos": "🎮",
+      "Herramientas": "🛠️",
+      "Experimentos": "🧪",
+      "Simuladores": "🪐",
+      "Productividad": "⚡"
+    };
+
     // =========================================================================
     // 🌐 AQUÍ AÑADES TUS APPS WEB
     // =========================================================================
     const APPS = [
-        {
+      {
         title: "Vinyl Vault Web",
-        description: "Tracking vinyl app, WEB version",
+        description: "Cataloga, organiza y consulta tu colección de vinilos desde cualquier navegador.",
         category: "Herramientas",
-        emoji: "",
-        gradient: "linear-gradient(135deg, #10b981, #059669)",
+        emoji: "💿",
+        gradient: "linear-gradient(135deg, #6366f1, #8b5cf6)",
         url: "./VinylVault-Web/",
         isNew: true,
-        featured: true, // 👈 true = aparece arriba en dorado como Destacado
-        image: "Descargas/VinylVault.jpeg",
-        details: "Aplicación de escritorio para Windows diseñada para organizar y llevar el seguimiento de tu colección de vinilos.",
+        featured: true,
+        image: "./Descargas/VinylVault.jpeg",
+        details: "Versión web de Vinyl Vault pensada para llevar el control de tu colección de discos de vinilo desde cualquier dispositivo, sin necesidad de instalar nada y conectada a base de datos en la nube.",
         features: [
-          "Conexion a base de datos",
+          "Acceso instantáneo desde móvil o PC",
+          "Sincronización con base de datos",
+          "Organización y seguimiento de tu colección"
         ],
         screenshots: [
-          "Descargas/VinylVault.jpeg"
-          // Añade aquí más imágenes que subas, ej: "./carrier-wire/captura1.png"
+          "./Descargas/VinylVault.jpeg"
         ]
       },
       {
         title: "Carrier Wire",
-        description: "Aircraft carrier landing game",
+        description: "Aterriza un caza sobre un portaaviones controlando velocidad, ángulo y gancho de frenado.",
         category: "Juegos",
-        emoji: "🚀",
-        gradient: "linear-gradient(135deg, #10b981, #059669)",
+        emoji: "✈️",
+        gradient: "linear-gradient(135deg, #0ea5e9, #2563eb)",
         url: "./carrier-wire/",
         isNew: true,
-        featured: false, // 👈 true = aparece arriba en dorado como Destacado
+        featured: false,
         image: "./carrier-wire/portada.jpeg",
-        details: "Aterriza tu caza en la cubierta de un portaaviones controlando la velocidad, el ángulo y el gancho de frenado.",
+        details: "Desafío de aterrizaje de precisión en la cubierta de un portaaviones. Regula tu potencia, corrige el ángulo de descenso y toca pista en el punto exacto para enganchar el cable de frenado.",
         features: [
-          "Física de aterrizaje realista",
-          "Jugable directo en el navegador"
+          "Física de aproximación y cable de frenado",
+          "Control preciso de velocidad y ángulo",
+          "Jugable al instante desde el navegador"
         ],
         screenshots: [
           "./carrier-wire/portada.jpeg"
-          // Añade aquí más imágenes que subas, ej: "./carrier-wire/captura1.png"
+        ]
+      },
+      {
+        title: "Rivers",
+        description: "Desciende por ríos llenos de corrientes y obstáculos poniendo a prueba tus reflejos.",
+        category: "Juegos",
+        emoji: "🛶",
+        gradient: "linear-gradient(135deg, #06b6d4, #0d9488)",
+        url: "./Rivers/",
+        isNew: true,
+        featured: false,
+        image: "./Rivers/portada.jpeg",
+        details: "Juego arcade de descenso fluvial en el que deberás esquivar obstáculos, dominar la corriente y mantener el ritmo para llegar lo más lejos posible.",
+        features: [
+          "Partidas rápidas y dinámicas",
+          "Controles intuitivos y directos",
+          "Jugable sin descargas"
+        ],
+        screenshots: [
+          "./Rivers/portada.jpeg"
+        ]
+      },
+      {
+        title: "OrbitalSim 3D",
+        description: "Simulador interactivo en 3D para visualizar órbitas y trayectorias espaciales.",
+        category: "Herramientas",
+        emoji: "🪐",
+        gradient: "linear-gradient(135deg, #1e293b, #4f46e5)",
+        url: "./OMS/",
+        isNew: true,
+        featured: false,
+        image: "./OMS/portada.jpeg",
+        details: "Simulador orbital en tres dimensiones que permite explorar trayectorias gravitatorias y el comportamiento de cuerpos en órbita directamente desde tu navegador.",
+        features: [
+          "Entorno espacial interactivo en 3D",
+          "Cálculo y visualización de órbitas en tiempo real",
+          "Funciona directo en el navegador"
+        ],
+        screenshots: [
+          "./OMS/portada.jpeg"
         ]
       },
       {
         title: "AI Training",
-        description: "Generation training of rocket landing",
+        description: "Observa cómo una IA aprende generación tras generación a aterrizar un cohete por sí sola.",
         category: "Experimentos",
         emoji: "🚀",
         gradient: "linear-gradient(135deg, #10b981, #059669)",
@@ -1008,39 +1018,14 @@
         isNew: false,
         featured: false,
         image: "./AI Training/portada.jpeg",
-        details: "Simulación donde una IA aprende generación tras generación a aterrizar un cohete de forma autónoma.",
+        details: "Experimento de entrenamiento evolutivo en tiempo real: varios cohetes controlados por inteligencia artificial prueban, fallan y mejoran en cada generación hasta dominar un aterrizaje suave y preciso.",
+        features: [
+          "Evolución de agentes generación a generación",
+          "Física de propulsión y aterrizaje en tiempo real",
+          "Visualización clara del progreso de la IA"
+        ],
         screenshots: [
           "./AI Training/portada.jpeg"
-        ]
-      },
-      {
-        title: "Rivers",
-        description: "Descend the river game",
-        category: "Juegos",
-        emoji: "🚀",
-        gradient: "linear-gradient(135deg, #10b981, #059669)",
-        url: "./Rivers/",
-        isNew: true,
-        featured: false,
-        image: "./Rivers/portada.jpeg",
-        details: "Descend the river game",
-        screenshots: [
-          "./Rivers/portada.jpeg"
-        ]
-      },
-      {
-        title: "OrbitalSim 3D",
-        description: "Orbits simulator",
-        category: "Herramientas",
-        emoji: "🚀",
-        gradient: "linear-gradient(135deg, #10b981, #059669)",
-        url: "./OMS/",
-        isNew: true,
-        featured: false,
-        image: "./OMS/portada.jpeg",
-        details: "Orbit simulator 3D",
-        screenshots: [
-          "./OMS/portada.jpeg"
         ]
       }
     ];
@@ -1051,46 +1036,35 @@
     const DESKTOP_APPS = [
       {
         title: "Vinyl Vault Desktop",
-        description: "Tracking vinyl app, Windows version",
+        description: "App nativa para Windows para gestionar y llevar el registro de tu colección de vinilos.",
         platform: "Windows",
         version: "v3.6.0",
         size: "2 MB",
-        emoji: "🖥️",
+        emoji: "💿",
         gradient: "linear-gradient(135deg, #3b82f6, #1d4ed8)",
         downloadUrl: "./Descargas/VinylVault_Setup.exe",
         buttonText: "Descargar .exe",
         isNew: true,
-        featured: true, // 👈 Pon true para destacarla arriba en dorado
+        featured: true,
         image: "./Descargas/VinylVault.jpeg",
-        details: "Aplicación de escritorio para Windows diseñada para organizar y llevar el seguimiento de tu colección de vinilos.",
+        details: "Versión de escritorio para Windows de Vinyl Vault. Diseñada para ofrecer una experiencia rápida y nativa con la que organizar, buscar y seguir toda tu colección de discos de vinilo.",
         features: [
-          "Instalador rápido para Windows"
+          "Instalador rápido y ligero para Windows (2 MB)",
+          "Interfaz nativa fluida sin navegador",
+          "Seguimiento completo de tu colección de vinilos"
         ],
         screenshots: [
           "./Descargas/VinylVault.jpeg"
-          // Añade aquí más capturas, ej: "./Descargas/vinylvault-1.png"
         ]
       }
     ];
     // =========================================================================
 
-    const featuredSection = document.getElementById("featuredSection");
-    const webSection = document.getElementById("webSection");
-    const desktopSection = document.getElementById("desktopSection");
-    const featuredGrid = document.getElementById("featuredGrid");
-    const webGrid = document.getElementById("webGrid");
-    const desktopGrid = document.getElementById("desktopGrid");
-    const featuredCount = document.getElementById("featuredCount");
-    const webCount = document.getElementById("webCount");
-    const desktopCount = document.getElementById("desktopCount");
-    const emptyState = document.getElementById("emptyState");
-    const filtersEl = document.getElementById("filters");
-    const searchInput = document.getElementById("searchInput");
-    const counterEl = document.getElementById("appCounter");
-    const typeTabs = document.querySelectorAll(".type-tab");
     const contentEl = document.getElementById("content");
+    const navPillsEl = document.getElementById("navPills");
+    const searchInput = document.getElementById("searchInput");
+    const statsBar = document.getElementById("statsBar");
 
-    // Elementos del Modal
     const detailsModal = document.getElementById("detailsModal");
     const modalBox = document.getElementById("modalBox");
     const modalBadges = document.getElementById("modalBadges");
@@ -1099,8 +1073,7 @@
     const modalFoot = document.getElementById("modalFoot");
     const modalClose = document.getElementById("modalClose");
 
-    let activeType = "all"; // "all" | "web" | "desktop"
-    let activeCategory = "Todas";
+    let activeFilter = "all"; // "all" | "featured" | "desktop" | "cat:Nombre"
     let searchTerm = "";
     let currentGallery = [];
     let currentSlide = 0;
@@ -1114,6 +1087,41 @@
     const INFO_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
     const DOWNLOAD_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
     const PLAY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+
+    function getAllCategories() {
+      return [...new Set(APPS.map(a => a.category || "Otros"))];
+    }
+
+    function renderNavPills() {
+      const categories = getAllCategories();
+      const hasFeatured = APPS.some(a => a.featured) || DESKTOP_APPS.some(a => a.featured);
+
+      const pills = [
+        { id: "all", label: "✨ Todo" },
+        ...(hasFeatured ? [{ id: "featured", label: "⭐ Destacados", isGold: true }] : []),
+        ...categories.map(cat => ({
+          id: `cat:${cat}`,
+          label: `${CATEGORY_ICONS[cat] || "🌐"} ${cat}`
+        })),
+        ...(DESKTOP_APPS.length > 0 ? [{ id: "desktop", label: "💻 Escritorio" }] : [])
+      ];
+
+      navPillsEl.innerHTML = pills.map(p => `
+        <button
+          type="button"
+          class="nav-pill ${p.isGold ? "gold-pill" : ""} ${activeFilter === p.id ? "active" : ""}"
+          data-filter="${escapeHtml(p.id)}"
+        >${escapeHtml(p.label)}</button>
+      `).join("");
+
+      navPillsEl.querySelectorAll(".nav-pill").forEach(btn => {
+        btn.onclick = () => {
+          activeFilter = btn.dataset.filter;
+          renderNavPills();
+          renderAll();
+        };
+      });
+    }
 
     function buildCardHtml(item) {
       const { type, index, data: app } = item;
@@ -1137,7 +1145,7 @@
         metaHtml = `
           <div class="card-meta-row">
             ${app.category ? `<span class="card-cat">${escapeHtml(app.category)}</span>` : ""}
-            ${isFeatured ? `<span class="meta-pill">🌐 Web</span>` : ""}
+            <span class="meta-pill">🌐 Web</span>
           </div>
         `;
       } else {
@@ -1193,103 +1201,99 @@
       `;
     }
 
-    function renderFilters() {
-      filtersEl.innerHTML = "";
-      if (activeType === "desktop") return;
+    function buildSectionHtml(title, items, { isFeaturedSection = false } = {}) {
+      if (items.length === 0) return "";
+      return `
+        <section class="section">
+          <div class="section-header ${isFeaturedSection ? "featured-header" : ""}">
+            <h2 class="section-title">${escapeHtml(title)}</h2>
+            <span class="section-count">${items.length}</span>
+            <div class="section-line"></div>
+          </div>
+          <div class="${isFeaturedSection ? "grid-featured" : "grid"}">
+            ${items.map(buildCardHtml).join("")}
+          </div>
+        </section>
+      `;
+    }
 
-      const categories = ["Todas", ...new Set(APPS.map(a => a.category).filter(Boolean))];
-      if (categories.length <= 2) return;
-
-      categories.forEach(cat => {
-        const btn = document.createElement("button");
-        btn.className = "filter-btn" + (cat === activeCategory ? " active" : "");
-        btn.textContent = cat;
-        btn.onclick = () => {
-          activeCategory = cat;
-          renderFilters();
-          renderAll();
-        };
-        filtersEl.appendChild(btn);
-      });
+    function matchesQuery(app, q) {
+      if (!q) return true;
+      return (
+        app.title.toLowerCase().includes(q) ||
+        app.description.toLowerCase().includes(q) ||
+        (app.details && app.details.toLowerCase().includes(q)) ||
+        (app.category && app.category.toLowerCase().includes(q)) ||
+        (app.platform && app.platform.toLowerCase().includes(q))
+      );
     }
 
     function renderAll() {
       const q = searchTerm.trim().toLowerCase();
 
-      const totalWeb = APPS.length;
-      const totalDesktop = DESKTOP_APPS.length;
-      counterEl.textContent =
-        `${totalWeb} ${totalWeb === 1 ? "web" : "webs"} · ${totalDesktop} ${totalDesktop === 1 ? "app de escritorio" : "apps de escritorio"}`;
+      statsBar.innerHTML = `
+        <span class="stat-pill">🌐 ${APPS.length} ${APPS.length === 1 ? "app web" : "apps web"}</span>
+        <span class="stat-pill">💻 ${DESKTOP_APPS.length} ${DESKTOP_APPS.length === 1 ? "app de escritorio" : "apps de escritorio"}</span>
+      `;
 
-      // Filtrar Web Apps manteniendo su índice real
-      const webItems = activeType === "desktop" ? [] : APPS
+      const webItems = APPS
         .map((data, index) => ({ type: "web", index, data }))
-        .filter(({ data: app }) => {
-          const matchesCat = activeCategory === "Todas" || app.category === activeCategory;
-          const matchesSearch = !q ||
-            app.title.toLowerCase().includes(q) ||
-            app.description.toLowerCase().includes(q) ||
-            (app.details && app.details.toLowerCase().includes(q)) ||
-            (app.category && app.category.toLowerCase().includes(q));
-          return matchesCat && matchesSearch;
-        });
+        .filter(({ data }) => matchesQuery(data, q));
 
-      // Filtrar Desktop Apps manteniendo su índice real
-      const desktopItems = activeType === "web" ? [] : DESKTOP_APPS
+      const desktopItems = DESKTOP_APPS
         .map((data, index) => ({ type: "desktop", index, data }))
-        .filter(({ data: app }) => {
-          if (activeType === "all" && activeCategory !== "Todas") return false;
-          return !q ||
-            app.title.toLowerCase().includes(q) ||
-            app.description.toLowerCase().includes(q) ||
-            (app.details && app.details.toLowerCase().includes(q)) ||
-            (app.platform && app.platform.toLowerCase().includes(q));
-        });
+        .filter(({ data }) => matchesQuery(data, q));
 
-      // En "Todo": Destacados arriba y el resto en sus secciones (sin duplicar tarjetas)
-      // En "Web" o "Escritorio": Destacados ordenados primero en dorado
-      let featuredList = [];
-      let shownWeb = [];
-      let shownDesktop = [];
+      const sectionsHtml = [];
 
-      if (activeType === "all") {
-        featuredList = [
+      if (activeFilter === "all") {
+        // 1) Destacados arriba (en dorado, formato panorámico)
+        const featuredList = [
           ...webItems.filter(i => i.data.featured),
           ...desktopItems.filter(i => i.data.featured)
         ];
-        shownWeb = webItems.filter(i => !i.data.featured);
-        shownDesktop = desktopItems.filter(i => !i.data.featured);
-      } else {
-        shownWeb = [...webItems].sort((a, b) => Number(Boolean(b.data.featured)) - Number(Boolean(a.data.featured)));
-        shownDesktop = [...desktopItems].sort((a, b) => Number(Boolean(b.data.featured)) - Number(Boolean(a.data.featured)));
+        sectionsHtml.push(buildSectionHtml("⭐ Destacados", featuredList, { isFeaturedSection: true }));
+
+        // 2) Cada categoría web en su propia sección limpia (sin repetir los destacados)
+        const categories = getAllCategories();
+        categories.forEach(cat => {
+          const catItems = webItems.filter(i => !i.data.featured && (i.data.category || "Otros") === cat);
+          const icon = CATEGORY_ICONS[cat] || "🌐";
+          sectionsHtml.push(buildSectionHtml(`${icon} ${cat}`, catItems));
+        });
+
+        // 3) Apps de escritorio no destacadas
+        const regularDesktop = desktopItems.filter(i => !i.data.featured);
+        sectionsHtml.push(buildSectionHtml("💻 Apps de Escritorio", regularDesktop));
+      } else if (activeFilter === "featured") {
+        const featuredList = [
+          ...webItems.filter(i => i.data.featured),
+          ...desktopItems.filter(i => i.data.featured)
+        ];
+        sectionsHtml.push(buildSectionHtml("⭐ Destacados", featuredList, { isFeaturedSection: true }));
+      } else if (activeFilter === "desktop") {
+        const sortedDesktop = [...desktopItems].sort(
+          (a, b) => Number(Boolean(b.data.featured)) - Number(Boolean(a.data.featured))
+        );
+        sectionsHtml.push(buildSectionHtml("💻 Apps de Escritorio", sortedDesktop));
+      } else if (activeFilter.startsWith("cat:")) {
+        const cat = activeFilter.slice(4);
+        const catItems = webItems
+          .filter(i => (i.data.category || "Otros") === cat)
+          .sort((a, b) => Number(Boolean(b.data.featured)) - Number(Boolean(a.data.featured)));
+        const icon = CATEGORY_ICONS[cat] || "🌐";
+        sectionsHtml.push(buildSectionHtml(`${icon} ${cat}`, catItems));
       }
 
-      // Pintar Destacados
-      featuredSection.style.display = featuredList.length > 0 ? "block" : "none";
-      featuredCount.textContent = featuredList.length;
-      featuredGrid.innerHTML = featuredList.map(buildCardHtml).join("");
-
-      // Pintar Web Apps
-      webSection.style.display = shownWeb.length > 0 ? "block" : "none";
-      webCount.textContent = shownWeb.length;
-      webGrid.innerHTML = shownWeb.map(buildCardHtml).join("");
-
-      // Pintar Desktop Apps
-      desktopSection.style.display = shownDesktop.length > 0 ? "block" : "none";
-      desktopCount.textContent = shownDesktop.length;
-      desktopGrid.innerHTML = shownDesktop.map(buildCardHtml).join("");
-
-      // Estado vacío
-      const nothingShown = featuredList.length === 0 && shownWeb.length === 0 && shownDesktop.length === 0;
-      emptyState.style.display = nothingShown ? "block" : "none";
-      if (nothingShown) {
-        emptyState.textContent = q
-          ? `No se encontró ninguna app con "${searchTerm}".`
-          : "Todavía no hay apps en esta sección.";
-      }
+      const finalHtml = sectionsHtml.filter(Boolean).join("");
+      contentEl.innerHTML = finalHtml || `
+        <div class="empty">
+          ${q ? `No se encontró ningún proyecto con "${escapeHtml(searchTerm)}".` : "Todavía no hay proyectos en esta sección."}
+        </div>
+      `;
     }
 
-    // ================= LÓGICA DEL MODAL DE DETALLES =================
+    // ================= MODAL DE DETALLES =================
     function renderGallerySlide() {
       const stage = document.getElementById("galleryStage");
       const counter = document.getElementById("galleryCounter");
@@ -1316,7 +1320,6 @@
       const isFeatured = Boolean(app.featured);
       modalBox.classList.toggle("featured", isFeatured);
 
-      // Etiquetas cabecera
       const badges = [];
       if (isFeatured) badges.push(`<span class="modal-badge-gold">★ DESTACADO</span>`);
       if (app.isNew) badges.push(`<span class="meta-pill" style="background:#111827;color:#fff;">NUEVO</span>`);
@@ -1330,7 +1333,6 @@
       modalBadges.innerHTML = badges.join("");
       modalTitle.textContent = app.title;
 
-      // Galería: usa screenshots si existen; si no, usa la portada image
       currentGallery = Array.isArray(app.screenshots) && app.screenshots.length > 0
         ? app.screenshots
         : (app.image ? [app.image] : []);
@@ -1384,7 +1386,6 @@
         ${featuresHtml}
       `;
 
-      // Pie del modal con botón principal + cerrar
       let ctaHtml = "";
       if (isWeb) {
         const isExternal = /^https?:\/\//i.test(app.url);
@@ -1409,7 +1410,6 @@
         ${ctaHtml}
       `;
 
-      // Conectar controles de galería
       if (currentGallery.length > 0) {
         renderGallerySlide();
         const prevBtn = document.getElementById("galleryPrev");
@@ -1470,16 +1470,6 @@
       }
     });
 
-    typeTabs.forEach(tab => {
-      tab.addEventListener("click", () => {
-        activeType = tab.dataset.type;
-        if (activeType === "desktop") activeCategory = "Todas";
-        typeTabs.forEach(t => t.classList.toggle("active", t === tab));
-        renderFilters();
-        renderAll();
-      });
-    });
-
     searchInput.addEventListener("input", e => {
       searchTerm = e.target.value;
       renderAll();
@@ -1506,7 +1496,7 @@
       applyTheme(next);
     });
 
-    renderFilters();
+    renderNavPills();
     renderAll();
   </script>
 
