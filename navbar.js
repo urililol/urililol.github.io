@@ -27,7 +27,7 @@
   const customTitle = currentScript?.getAttribute("data-title");
   const isOverlay = currentScript?.getAttribute("data-overlay") === "true";
   const startFixed = currentScript?.getAttribute("data-fixed") === "true";
-  const startOpen = currentScript?.getAttribute("data-open") === "true";
+  const openAttr = currentScript?.getAttribute("data-open");
 
   // Cargar fuente Space Grotesk + Plus Jakarta Sans si la app no la tiene
   if (!document.querySelector('link[href*="Space+Grotesk"]')) {
@@ -42,6 +42,8 @@
     const path = window.location.pathname;
     const isHome = path === "/" || path === "/index.html";
     const appTitle = customTitle || document.title || "App";
+    // Grande en la pantalla principal; plegada (uri ▾) por defecto dentro de las apps
+    const startOpen = openAttr !== null && openAttr !== undefined ? openAttr === "true" : isHome;
 
     const savedTheme =
       localStorage.getItem("theme") ||
