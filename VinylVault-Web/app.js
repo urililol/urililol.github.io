@@ -410,6 +410,7 @@ async function hydrateCoverUrls(pathList) {
   if (unique.length === 0) return;
 
   const missing = [];
+  let updatedAny = false;
   let cache = null;
   if ('caches' in window) {
     try { cache = await caches.open(COVER_CACHE_NAME); } catch (_) { cache = null; }
@@ -425,6 +426,7 @@ async function hydrateCoverUrls(pathList) {
           if (blob && blob.size > 0) {
             state.signedUrls[p] = URL.createObjectURL(blob);
             state.signedUrlExp[p] = Number.MAX_SAFE_INTEGER;
+            updatedAny = true;
             return;
           }
         }
@@ -438,15 +440,14 @@ async function hydrateCoverUrls(pathList) {
     });
   }
 
-  if (missing.length === 0) return;
+  if (missing.length === 0) return updatedAny;
 
   // 2. Descargar solo las portadas que no están aún en caché local (nunca debe romper loadAllData/reloadTables)
   try {
     const { data: signed, error: signErr } = await sb.storage.from('covers').createSignedUrls(missing, 3600);
-    if (signErr || !signed || signed.length === 0) return false;
+    if (signErr || !signed || signed.length === 0) return updatedAny;
 
     const expAt = Date.now() + 3600 * 1000;
-    let updatedAny = false;
     signed.forEach(s => {
       if (s.path && s.signedUrl) {
         state.signedUrls[s.path] = s.signedUrl;
