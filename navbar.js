@@ -1,10 +1,33 @@
 (function () {
   if (document.getElementById("urililol-navbar-host")) return;
 
+  // ================= ANALÍTICA DE TRÁFICO (UMAMI) =================
+  const UMAMI_WEBSITE_ID = "99bfdc87-b96b-42ef-92e3-55b70a1d579a";
+  if (
+    UMAMI_WEBSITE_ID &&
+    !UMAMI_WEBSITE_ID.includes("PEGA-AQUI") &&
+    !document.querySelector('script[data-website-id]')
+  ) {
+    const analytics = document.createElement("script");
+    analytics.defer = true;
+    analytics.src = "https://cloud.umami.is/script.js";
+    analytics.setAttribute("data-website-id", UMAMI_WEBSITE_ID);
+    document.head.appendChild(analytics);
+
+    // Cuenta automáticamente cuántas veces descargan tus .exe
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest("a[download], a[href$='.exe']");
+      if (link && window.umami) {
+        window.umami.track("descarga-exe", { archivo: link.getAttribute("href") });
+      }
+    });
+  }
+
   const currentScript = document.currentScript;
   const customTitle = currentScript?.getAttribute("data-title");
   const isOverlay = currentScript?.getAttribute("data-overlay") === "true";
   const startFixed = currentScript?.getAttribute("data-fixed") === "true";
+  const startOpen = currentScript?.getAttribute("data-open") === "true";
 
   // Cargar fuente Space Grotesk + Plus Jakarta Sans si la app no la tiene
   if (!document.querySelector('link[href*="Space+Grotesk"]')) {
@@ -36,19 +59,19 @@
     shadow.innerHTML = `
       <style>
         :host {
-          --nav-bg: rgba(255, 255, 255, 0.86);
-          --nav-border: rgba(229, 231, 235, 0.9);
+          --nav-bg: rgba(255, 255, 255, 0.88);
+          --nav-border: rgba(229, 231, 235, 0.92);
           --nav-text: #111827;
           --nav-muted: #6b7280;
           --nav-btn-bg: #f3f4f6;
           --nav-btn-hover: #e5e7eb;
           --nav-accent-bg: #eef2ff;
           --nav-accent-text: #4338ca;
-          --nav-shadow: 0 4px 20px rgba(17, 24, 39, 0.07);
+          --nav-shadow: 0 4px 20px rgba(17, 24, 39, 0.08);
         }
 
         .wrap.dark {
-          --nav-bg: rgba(13, 16, 23, 0.86);
+          --nav-bg: rgba(13, 16, 23, 0.88);
           --nav-border: rgba(37, 43, 59, 0.95);
           --nav-text: #f3f4f6;
           --nav-muted: #9ca3af;
@@ -67,7 +90,7 @@
 
         .wrap {
           font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-          pointer-events: auto;
+          pointer-events: none;
         }
 
         .bar {
@@ -77,6 +100,7 @@
           align-items: center;
           justify-content: space-between;
           gap: 12px;
+          pointer-events: auto;
           background: var(--nav-bg);
           backdrop-filter: blur(14px);
           -webkit-backdrop-filter: blur(14px);
@@ -197,38 +221,60 @@
           padding: 7px 10px;
         }
 
-        /* Mini pestaña cuando la barra está oculta */
+        /* Mini pastilla plegada por defecto */
         .restore-pill {
           position: absolute;
-          top: 10px;
-          left: 12px;
+          top: 12px;
+          left: 14px;
           pointer-events: auto;
           background: var(--nav-bg);
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
           border: 1px solid var(--nav-border);
           border-radius: 999px;
-          padding: 6px 13px;
+          padding: 4px 6px 4px 13px;
           display: none;
           align-items: center;
           gap: 6px;
-          cursor: pointer;
           box-shadow: var(--nav-shadow);
-          font-family: 'Space Grotesk', system-ui, sans-serif;
-          font-weight: 700;
-          font-size: 0.92rem;
+          transition: border-color 0.18s ease, transform 0.18s ease;
         }
 
-        .restore-pill .grad {
+        .restore-pill:hover {
+          border-color: #6366f1;
+        }
+
+        .restore-brand {
+          font-family: 'Space Grotesk', system-ui, sans-serif;
+          font-weight: 700;
+          font-size: 1rem;
+          letter-spacing: -0.04em;
+          text-decoration: none;
           background: linear-gradient(135deg, #6366f1 0%, #ec4899 50%, #f59e0b 100%);
           -webkit-background-clip: text;
           background-clip: text;
           color: transparent;
         }
 
-        .restore-pill .chev {
-          font-size: 0.72rem;
-          color: var(--nav-muted);
+        .restore-arrow {
+          appearance: none;
+          border: none;
+          background: var(--nav-btn-bg);
+          color: var(--nav-text);
+          width: 26px;
+          height: 26px;
+          border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          font-size: 0.8rem;
+          transition: background 0.15s ease, transform 0.15s ease;
+        }
+
+        .restore-arrow:hover {
+          background: var(--nav-btn-hover);
+          transform: translateY(1px);
         }
 
         .wrap.collapsed .restore-pill {
@@ -241,7 +287,7 @@
         }
       </style>
 
-      <div class="wrap ${savedTheme === "dark" ? "dark" : ""}" id="wrap">
+      <div class="wrap ${savedTheme === "dark" ? "dark" : ""} ${startOpen ? "" : "collapsed"}" id="wrap">
         <nav class="bar">
           <div class="left">
             <a class="brand" href="/" title="Volver al menú principal">uri</a>
@@ -263,14 +309,14 @@
             </button>
             <button class="btn btn-icon" id="pinBtn" title="Fijar barra al hacer scroll">📌</button>
             <button class="btn btn-icon" id="fsBtn" title="Pantalla completa">⛶</button>
-            <button class="btn btn-icon" id="collapseBtn" title="Ocultar barra">▲</button>
+            <button class="btn btn-icon" id="collapseBtn" title="Plegar barra">▲</button>
           </div>
         </nav>
 
-        <button class="restore-pill" id="restoreBtn" title="Mostrar barra">
-          <span class="grad">uri</span>
-          <span class="chev">▾</span>
-        </button>
+        <div class="restore-pill" id="restorePill">
+          <a class="restore-brand" href="/" title="Volver al menú principal">uri</a>
+          <button class="restore-arrow" id="restoreBtn" type="button" title="Desplegar barra">▾</button>
+        </div>
       </div>
     `;
 
@@ -278,15 +324,13 @@
     const appNameEl = shadow.getElementById("appName");
     if (appNameEl) appNameEl.textContent = appTitle;
 
-    // Dejar espacio arriba para que la barra no tape la app
     const prevPaddingTop = document.body.style.paddingTop;
     function setSpacing(active) {
       if (isOverlay) return;
       document.body.style.paddingTop = active ? "54px" : prevPaddingTop;
     }
-    setSpacing(true);
+    setSpacing(startOpen);
 
-    // Fijar / desfijar al hacer scroll
     const pinBtn = shadow.getElementById("pinBtn");
     function updatePin() {
       host.style.position = isFixed ? "fixed" : "absolute";
@@ -302,7 +346,6 @@
       updatePin();
     });
 
-    // Ocultar / mostrar barra
     shadow.getElementById("collapseBtn").addEventListener("click", () => {
       wrap.classList.add("collapsed");
       setSpacing(false);
@@ -312,7 +355,6 @@
       setSpacing(true);
     });
 
-    // Compartir / copiar enlace
     const shareBtn = shadow.getElementById("shareBtn");
     const shareLabel = shadow.getElementById("shareLabel");
     shareBtn.addEventListener("click", async () => {
@@ -330,7 +372,6 @@
       }
     });
 
-    // Pantalla completa
     const fsBtn = shadow.getElementById("fsBtn");
     if (!document.fullscreenEnabled) {
       fsBtn.style.display = "none";
@@ -344,7 +385,6 @@
       });
     }
 
-    // Sincronizar si cambia el tema en la web principal
     const observer = new MutationObserver(() => {
       const theme = document.documentElement.getAttribute("data-theme");
       if (theme === "dark") wrap.classList.add("dark");
