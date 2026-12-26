@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>1st &amp; Goal — Edición Web</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Roboto+Slab:wght@700;900&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ======================== MAIN MENU SCREEN ======================== -->
+  <section id="menu-screen" class="screen active">
+    <div class="menu-bg-stripes"></div>
+    <div class="menu-container">
+      <header class="menu-hero">
+        <div class="hero-badge">EDICIÓN DIGITAL FIEL AL JUEGO DE MESA</div>
+        <h1 class="hero-logo">
+          <span class="logo-1st">1<sup>st</sup></span>
+          <span class="logo-amp">&amp;</span>
+          <span class="logo-goal">GOAL</span>
+        </h1>
+        <p class="hero-tagline">El clásico duelo táctico de fútbol americano con las cartas, dados y reglas oficiales.</p>
+      </header>
+
+      <div class="mode-grid">
+        <!-- MODE 1: 1 PLAYER VS BOT -->
+        <article class="mode-card" data-mode="1p">
+          <div class="mode-card-icon">🤖</div>
+          <h2>1 Jugador vs Bot</h2>
+          <p>Enfréntate a la IA en 3 niveles de dificultad con conteo de cartas y análisis de tendencias.</p>
+          <div class="mode-options">
+            <div class="opt-group">
+              <span class="opt-label">Dificultad</span>
+              <div class="segmented" id="difficulty-selector">
+                <button type="button" class="seg-btn" data-value="easy">Fácil</button>
+                <button type="button" class="seg-btn active" data-value="medium">Medio</button>
+                <button type="button" class="seg-btn" data-value="hard">Difícil</button>
+              </div>
+            </div>
+            <div class="opt-group">
+              <span class="opt-label">Tu equipo</span>
+              <div class="segmented" id="team-side-selector">
+                <button type="button" class="seg-btn active" data-value="home">HOME (Azul)</button>
+                <button type="button" class="seg-btn" data-value="away">AWAY (Oro)</button>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-block" id="btn-start-1p">
+            JUGAR VS BOT
+          </button>
+        </article>
+
+        <!-- MODE 2: 2 PLAYERS PASS & PLAY -->
+        <article class="mode-card" data-mode="2p">
+          <div class="mode-card-icon">📱</div>
+          <h2>1 Dispositivo (2J)</h2>
+          <p>Turnaos el móvil o PC. Al elegir jugada, las cartas se ocultan con pantalla de privacidad.</p>
+          <div class="mode-options">
+            <div class="opt-group">
+              <label class="opt-label" for="input-home-name">Equipo HOME (Azul)</label>
+              <input id="input-home-name" class="text-input" type="text" maxlength="12" value="HOME" placeholder="HOME" />
+            </div>
+            <div class="opt-group">
+              <label class="opt-label" for="input-away-name">Equipo AWAY (Oro)</label>
+              <input id="input-away-name" class="text-input" type="text" maxlength="12" value="AWAY" placeholder="AWAY" />
+            </div>
+          </div>
+          <button type="button" class="btn btn-gold btn-block" id="btn-start-2p">
+            JUGAR 2 JUGADORES
+          </button>
+        </article>
+
+        <!-- MODE 3: ONLINE MULTIPLAYER (COMING SOON) -->
+        <article class="mode-card mode-card-soon" data-mode="online">
+          <span class="soon-badge">PRÓXIMAMENTE</span>
+          <div class="mode-card-icon">🌐</div>
+          <h2>Online Multijugador</h2>
+          <p>Salas privadas y partidas en tiempo real contra amigos o rivales desde cualquier navegador.</p>
+          <div class="mode-options soon-placeholder">
+            <div class="soon-feature">✓ Salas por código</div>
+            <div class="soon-feature">✓ Sincronización en vivo</div>
+            <div class="soon-feature">✓ Ranking y ligas</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-block" id="btn-online-info">
+            VER DETALLES
+          </button>
+        </article>
+      </div>
+
+      <!-- INTERACTIVE TUTORIAL CTA BANNER -->
+      <div class="tutorial-banner-cta">
+        <div class="tut-cta-text">
+          <span class="tut-cta-icon">🎓</span>
+          <div>
+            <strong>¿Nuevo en 1st &amp; Goal?</strong>
+            <span>Aprende todas las cartas, dados, reglas y tácticas paso a paso sobre el campo real.</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-gold" id="btn-start-tutorial">
+          EMPEZAR TUTORIAL
+        </button>
+      </div>
+
+      <footer class="menu-footer">
+        <button type="button" class="btn-link" id="btn-menu-dice">🎲 Visor de Dados 3D</button>
+        <span class="dot-sep">•</span>
+        <button type="button" class="btn-link" id="btn-menu-playbook">📘 Libro de Jugadas (24 pizarras)</button>
+        <span class="dot-sep">•</span>
+        <button type="button" class="btn-link" id="btn-menu-rules">📖 Reglamento Completo</button>
+        <span class="dot-sep">•</span>
+        <button type="button" class="btn-link" id="btn-menu-sound">🔊 Sonido: ON</button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- ======================== GAME TABLE SCREEN ======================== -->
+  <section id="game-screen" class="screen">
+    <!-- TOP HUD BAR -->
+    <header class="hud-bar">
+      <div class="hud-scoreboard">
+        <div class="hud-team hud-home" id="hud-home-box">
+          <span class="hud-poss-dot" id="poss-home">🏈</span>
+          <span class="hud-team-name" id="hud-home-name">HOME</span>
+          <span class="hud-score" id="hud-home-score">0</span>
+        </div>
+        <div class="hud-center-info">
+          <div class="hud-half" id="hud-half">1ª MITAD</div>
+          <div class="hud-down" id="hud-down">1ST &amp; 10</div>
+        </div>
+        <div class="hud-team hud-away" id="hud-away-box">
+          <span class="hud-score" id="hud-away-score">0</span>
+          <span class="hud-team-name" id="hud-away-name">AWAY</span>
+          <span class="hud-poss-dot" id="poss-away">🏈</span>
+        </div>
+      </div>
+
+      <div class="hud-meta">
+        <div class="hud-pill" title="Cartas restantes del equipo atacante (reloj de la mitad)">
+          <span class="pill-ico">🃏</span>
+          <span id="hud-clock">60</span>
+        </div>
+        <div class="hud-pill" title="Tiempos muertos restantes">
+          <span class="pill-ico">⏱</span>
+          <span id="hud-to-home" class="to-home-txt">3</span>-<span id="hud-to-away" class="to-away-txt">3</span>
+        </div>
+        <div class="hud-actions">
+          <button type="button" class="icon-btn" id="btn-hud-tutorial" title="Tutorial Interactivo">🎓</button>
+          <button type="button" class="icon-btn" id="btn-open-dice" title="Visor de Dados 3D">🎲</button>
+          <button type="button" class="icon-btn" id="btn-open-playbook" title="Libro de Jugadas">📘</button>
+          <button type="button" class="icon-btn" id="btn-open-rules" title="Reglamento">📖</button>
+          <button type="button" class="icon-btn" id="btn-toggle-sound" title="Sonido">🔊</button>
+          <button type="button" class="icon-btn" id="btn-return-menu" title="Menú Principal">🏠</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN BOARD AREA -->
+    <main class="table-main">
+      <!-- INTERACTIVE TUTORIAL COACH PANEL -->
+      <aside id="tutorial-coach" class="tutorial-coach hidden" aria-live="polite">
+        <div class="tut-top">
+          <div class="tut-badge-row">
+            <span class="tut-icon">🎓</span>
+            <span class="tut-coach-label">ENTRENADOR</span>
+            <span class="tut-step-badge" id="tut-step-badge">Paso 1 / 12</span>
+          </div>
+          <div class="tut-progress-track">
+            <div class="tut-progress-fill" id="tut-progress-fill"></div>
+          </div>
+        </div>
+        <h3 class="tut-title" id="tut-title"></h3>
+        <p class="tut-body" id="tut-body"></p>
+        <div class="tut-footer">
+          <span class="tut-hint" id="tut-hint"></span>
+          <div class="tut-actions" id="tut-actions"></div>
+        </div>
+      </aside>
+
+      <!-- STADIUM BOARD -->
+      <div class="board-shell">
+        <!-- Top Sideline Strip (Timeouts & Quick Ref) -->
+        <div class="sideline-top">
+          <div class="timeout-board timeout-home">
+            <span class="to-title">TIMEOUTS</span>
+            <div class="to-pegs" id="to-pegs-home">
+              <span class="to-peg" data-n="0">0</span>
+              <span class="to-peg" data-n="1">1</span>
+              <span class="to-peg" data-n="2">2</span>
+              <span class="to-peg active" data-n="3">3</span>
+            </div>
+          </div>
+
+          <div class="play-results-strip">
+            <span><strong>X</strong> Rota</span>
+            <span><strong>⚡</strong> Breakaway</span>
+            <span><strong class="txt-red">T</strong> Turnover?</span>
+            <span><strong class="txt-gold">🚩</strong> Falta?</span>
+            <span><strong class="txt-green">HM</strong> Últ. jugada</span>
+          </div>
+
+          <div class="timeout-board timeout-away">
+            <span class="to-title">TIMEOUTS</span>
+            <div class="to-pegs" id="to-pegs-away">
+              <span class="to-peg" data-n="0">0</span>
+              <span class="to-peg" data-n="1">1</span>
+              <span class="to-peg" data-n="2">2</span>
+              <span class="to-peg active" data-n="3">3</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ACTUAL GRIDIRON FIELD -->
+        <div class="field-wrapper" id="field-wrapper">
+          <div class="endzone endzone-home">
+            <span id="ez-home-label">HOME</span>
+          </div>
+
+          <div class="gridiron" id="gridiron">
+            <!-- Grass stripes generated cleanly via CSS -->
+            <div class="yard-lines-layer" id="yard-lines-layer"></div>
+            <div class="midfield-logo">
+              <span>1<sup>st</sup> &amp; GOAL</span>
+            </div>
+            <!-- 4 horizontal down-track lanes -->
+            <div class="down-lanes">
+              <div class="down-lane" data-down="1"><span>1ST</span></div>
+              <div class="down-lane" data-down="2"><span>2ND</span></div>
+              <div class="down-lane" data-down="3"><span>3RD</span></div>
+              <div class="down-lane" data-down="4"><span>4TH</span></div>
+            </div>
+            <!-- Line of Scrimmage indicator -->
+            <div class="los-line" id="los-line"></div>
+            <!-- Red Plastic 1st Down Chain Marker -->
+            <div class="first-down-marker" id="first-down-marker">
+              <div class="marker-pole pole-start"></div>
+              <div class="marker-bar"></div>
+              <div class="marker-pole pole-end"></div>
+            </div>
+            <!-- Animated Football Token -->
+            <div class="ball-token" id="ball-token">
+              <svg viewBox="0 0 44 28" class="ball-svg">
+                <defs>
+                  <radialGradient id="ballGrad" cx="35%" cy="32%" r="70%">
+                    <stop offset="0%" stop-color="#c85a27" />
+                    <stop offset="65%" stop-color="#7f2b0d" />
+                    <stop offset="100%" stop-color="#421405" />
+                  </radialGradient>
+                </defs>
+                <ellipse cx="22" cy="14" rx="19" ry="11" fill="url(#ballGrad)" stroke="#2c0c02" stroke-width="1.5" />
+                <path d="M5,14 Q22,2 39,14" fill="none" stroke="#ffffff28" stroke-width="2" />
+                <path d="M10,6 Q14,14 10,22" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" />
+                <path d="M34,6 Q30,14 34,22" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" />
+                <line x1="15" y1="13" x2="29" y2="13" stroke="#fff" stroke-width="1.8" stroke-linecap="round" />
+                <line x1="18" y1="10.2" x2="18" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
+                <line x1="22" y1="10.2" x2="22" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
+                <line x1="26" y1="10.2" x2="26" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
+              </svg>
+            </div>
+            <!-- Floating Callout Overlay -->
+            <div class="field-callout hidden" id="field-callout">
+              <div class="callout-main" id="callout-main"></div>
+              <div class="callout-sub" id="callout-sub"></div>
+            </div>
+          </div>
+
+          <div class="endzone endzone-away">
+            <span id="ez-away-label">AWAY</span>
+          </div>
+        </div>
+
+        <!-- Bottom Bleacher Crowd + Classic LED Peg Scoreboards -->
+        <div class="sideline-bottom">
+          <div class="led-board led-home">
+            <div class="led-digits" id="led-tens-home"></div>
+            <div class="led-sep">●</div>
+            <div class="led-digits" id="led-ones-home"></div>
+          </div>
+          <div class="bleacher-banner" id="yard-banner">YARDA 30</div>
+          <div class="led-board led-away">
+            <div class="led-digits" id="led-tens-away"></div>
+            <div class="led-sep">●</div>
+            <div class="led-digits" id="led-ones-away"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- COMMENTARY TICKER -->
+      <div class="commentary-bar" id="commentary-bar">
+        <span class="commentary-text" id="commentary-text">¡Bienvenidos a 1st &amp; Goal!</span>
+        <button type="button" class="btn-tiny" id="btn-toggle-log" title="Ver historial">Historial</button>
+      </div>
+      <div class="play-log hidden" id="play-log"></div>
+
+      <!-- ACTION & DICE RESOLUTION ARENA -->
+      <section class="action-arena" id="action-arena">
+        <!-- Revealed Matchup Slots -->
+        <div class="reveal-slots" id="reveal-slots">
+          <div class="reveal-slot" id="slot-offense">
+            <div class="slot-label slot-label-off">ATAQUE</div>
+            <div class="slot-body" id="slot-off-body">
+              <div class="slot-placeholder">Esperando jugada...</div>
+            </div>
+          </div>
+          <div class="vs-badge">VS</div>
+          <div class="reveal-slot" id="slot-defense">
+            <div class="slot-label slot-label-def">DEFENSA</div>
+            <div class="slot-body" id="slot-def-body">
+              <div class="slot-placeholder">Esperando defensa...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dice Tray & Contextual Controls -->
+        <div class="dice-panel">
+          <div class="dice-tray" id="dice-tray">
+            <div class="dice-empty-hint">Los dados de la jugada aparecerán aquí</div>
+          </div>
+          <div class="roll-result-bar hidden" id="roll-result-bar">
+            <div class="res-label" id="res-label"></div>
+            <div class="res-breakdown" id="res-breakdown"></div>
+          </div>
+          <div class="context-controls" id="context-controls"></div>
+        </div>
+      </section>
+
+      <!-- PLAYER HAND DOCK -->
+      <section class="hand-dock" id="hand-dock">
+        <div class="hand-header">
+          <div class="hand-title-wrap">
+            <span class="hand-role-badge" id="hand-role-badge">ATAQUE</span>
+            <span class="hand-title" id="hand-title">Tu Mano</span>
+            <span class="hand-count" id="hand-count">(8 cartas)</span>
+          </div>
+          <div class="hand-header-actions">
+            <button type="button" class="btn btn-sm btn-outline" id="btn-call-timeout">⏱ Tiempo muerto</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-card" disabled>CONFIRMAR JUGADA</button>
+          </div>
+        </div>
+        <div class="hand-carousel" id="hand-carousel"></div>
+      </section>
+    </main>
+  </section>
+
+  <!-- ======================== PASS & PLAY PRIVACY SHIELD ======================== -->
+  <div id="privacy-overlay" class="overlay hidden">
+    <div class="privacy-card">
+      <div class="privacy-icon">🙈</div>
+      <div class="privacy-badge" id="privacy-role-badge">ATAQUE</div>
+      <h2 id="privacy-heading">Pasa el dispositivo a HOME</h2>
+      <p>Las cartas anteriores están ocultas para mantener el secreto de tu jugada.</p>
+      <button type="button" class="btn btn-primary btn-lg" id="btn-privacy-reveal">
+        VER MI MANO
+      </button>
+    </div>
+  </div>
+
+  <!-- ======================== PLAYBOOK CHALKBOARD MODAL ======================== -->
+  <div id="playbook-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="playbook-modal"></div>
+    <div class="modal-content modal-playbook">
+      <div class="modal-header">
+        <div>
+          <h2 id="pb-title">HB DIVE</h2>
+          <span class="pb-subtitle" id="pb-subtitle">Carrera · Carrera Interior del Halfback</span>
+        </div>
+        <button type="button" class="modal-close" data-close="playbook-modal">✕</button>
+      </div>
+      <div class="pb-tabs">
+        <button type="button" class="pb-tab active" data-pb-side="offense">Ataque (12)</button>
+        <button type="button" class="pb-tab" data-pb-side="defense">Defensa (12)</button>
+      </div>
+      <div class="pb-selector" id="pb-selector"></div>
+      <div class="pb-body">
+        <div class="chalkboard-wrap">
+          <svg id="pb-svg" viewBox="0 0 400 230" class="chalkboard-svg" aria-label="Pizarra táctica"></svg>
+          <div class="chalkboard-legend">
+            <span><i class="leg-dot leg-off"></i> Ataque</span>
+            <span><i class="leg-dot leg-def"></i> Defensa</span>
+            <span><i class="leg-line leg-run"></i> Carrera</span>
+            <span><i class="leg-line leg-pass"></i> Pase</span>
+            <span><i class="leg-line leg-blitz"></i> Blitz</span>
+            <button type="button" class="btn-tiny" id="btn-replay-anim">↻ Repetir</button>
+          </div>
+        </div>
+        <div class="pb-info">
+          <div class="pb-block">
+            <h4>¿Qué es?</h4>
+            <p id="pb-what"></p>
+          </div>
+          <div class="pb-block">
+            <h4>¿Cómo funciona en la vida real?</h4>
+            <p id="pb-how"></p>
+          </div>
+          <div class="pb-block">
+            <h4>¿Cuándo usarla?</h4>
+            <p id="pb-when"></p>
+          </div>
+          <div class="pb-sw-grid">
+            <div class="pb-sw pb-good">
+              <h5>✓ Puntos fuertes</h5>
+              <p id="pb-strengths"></p>
+            </div>
+            <div class="pb-sw pb-bad">
+              <h5>✗ Debilidades</h5>
+              <p id="pb-weaknesses"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== COMPLETE RULES MODAL ======================== -->
+  <div id="rules-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="rules-modal"></div>
+    <div class="modal-content modal-rules">
+      <div class="modal-header">
+        <h2>Reglamento Oficial — 1st &amp; Goal</h2>
+        <button type="button" class="modal-close" data-close="rules-modal">✕</button>
+      </div>
+      <div class="rules-body">
+        <div class="rules-section">
+          <h3>1. Objetivo y Flujo</h3>
+          <p>Dos equipos compiten en 2 mitades (y prórroga a muerte súbita si hay empate). Cada jugada se resuelve eligiendo en secreto <strong>1 carta de Ataque</strong> y <strong>1 carta de Defensa</strong>. Al revelarlas, el cruce entre ambas indica exactamente qué dados se lanzan.</p>
+        </div>
+        <div class="rules-section">
+          <h3>2. Los 10 Dados Oficiales</h3>
+          <div class="dice-ref-grid">
+            <div><span class="mini-badge badge-red">R</span> <strong>Rojo:</strong> 0, 1, 1, 2, 3, 5 (media 2)</div>
+            <div><span class="mini-badge badge-ivory">I</span> <strong>Marfil:</strong> 1, 2, 3, 5, 6, 7 (media 4)</div>
+            <div><span class="mini-badge badge-brown">M</span> <strong>Marrón:</strong> 3, 4, 5, 7, 8, 9 (media 6)</div>
+            <div><span class="mini-badge badge-yellow">Y</span> <strong>Amarillo:</strong> 5, 6, 8, 9, 10, 10 (media 8)</div>
+            <div><span class="mini-badge badge-blue">A</span> <strong>Azul:</strong> 7, 8, 9, 10, 12, 14 (media 10)</div>
+            <div><span class="mini-badge badge-green">V</span> <strong>Verde:</strong> 10, 10, 10, 12, 14, 16 (media 12)</div>
+            <div><span class="mini-badge badge-black">D</span> <strong>Defensa:</strong> +1, 0, -1, -3, -4, -5 <em>(si hay 2 o 3 dados D, solo cuenta el peor)</em></div>
+            <div><span class="mini-badge badge-white">P</span> <strong>Jugada:</strong> X, ⚡ Breakaway, T, 🚩 Falta, Hail, Mary</div>
+            <div><span class="mini-badge badge-white">REF</span> <strong>Árbitro:</strong> T, X, Mary, Hail, O (Ataque), D (Defensa)</div>
+            <div><span class="mini-badge badge-white">PEN</span> <strong>Penalización:</strong> 5, 5, 5A (1º down auto si es Def.), 10, 15, 15</div>
+          </div>
+        </div>
+        <div class="rules-section">
+          <h3>3. Resultados del Dado de Jugada (P)</h3>
+          <ul>
+            <li><strong>X:</strong> Jugada rota o pase incompleto (0 yardas). En Kickoff Return = Touchback en yarda 20.</li>
+            <li><strong>⚡ Breakaway:</strong> Avanzas y vuelves a lanzar los mismos dados (se ignoran otros iconos al relanzar). <em>Si es negativo, el ataque puede declararse caído.</em></li>
+            <li><strong>T (Posible Turnover):</strong> Se lanza el Árbitro. Si sale <strong>T</strong>, fumble/intercepción. Turnovers en endzone rival = Touchback en la 20.</li>
+            <li><strong>🚩 Bandera (Posible Penalización):</strong> Se lanzan Árbitro y Penalización. Si sale <strong>O</strong> o <strong>D</strong>, el equipo afectado decide <strong>Aceptar o Declinar</strong>. Si acepta: se ignoran las yardas, vuelven las cartas a las manos y se repite el down (o 1º down auto con <strong>5A</strong> defensivo). No quema carta de reloj aunque se decline.</li>
+            <li><strong>Hail / Mary:</strong> En jugadas normales no tienen efecto. En la última jugada de la mitad (1–2 cartas en mano y en/pasada tu yarda 35), <strong>HAIL + MARY</strong> = ¡Touchdown milagroso!</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h3>4. Red Zone, Reloj, QB Sneak y Kneel</h3>
+          <ul>
+            <li><strong>Restricción Red Zone:</strong> Las cartas marcadas con <strong style="color:#f87171">10</strong> (<code>SLANT</code>, <code>SHORT PASS</code>) no pueden jugarse a ≤10 yds del gol rival. Las marcadas con <strong style="color:#f87171">20</strong> (<code>MEDIUM PASS</code>, <code>BOMB</code>) no pueden jugarse a ≤20 yds. Si toda tu mano queda bloqueada, descartas 1–2 cartas y robas de nuevo.</li>
+            <li><strong>Reloj:</strong> Las 6 carreras (🔥) queman automáticamente <strong>1 carta extra</strong> del mazo atacante. Tras pase completado puedes quemar 1 carta voluntariamente.</li>
+            <li><strong>Tiempos muertos (3/mitad):</strong> Recuperar 1 carta del descarte o barajar la mano y robar 8 nuevas.</li>
+            <li><strong>QB Sneak:</strong> Solo a 1 yarda del 1º down. Tiras P: Hail/Mary/Breakaway = +1 yd y 1º down; X/T = frenado; 🚩 = penalización.</li>
+            <li><strong>QB Kneel:</strong> Con el mazo vacío, puedes descartar 1 carta de mano, perder 1 yd y 1 down para consumir reloj.</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h3>5. Equipos Especiales, Fake/Kick y Puntuación</h3>
+          <ul>
+            <li><strong>Kickoff Return:</strong> R + I + M + A + P desde la línea de gol (X = Touchback Y20).</li>
+            <li><strong>Onside Kick:</strong> Desde tu yarda 30. R + M + P + REF (éxito si <strong>≥10 yds y sale T</strong>).</li>
+            <li><strong>Carta Fake/Kick (antes de Punt/FG):</strong>
+              <em>KICK/KICK</em> = patada normal;
+              <em>KICK/FAKE</em> = +5 yds extra a la patada;
+              <em>FAKE/KICK</em> = jugada normal <strong>SIN dado negro D</strong>;
+              <em>FAKE/FAKE</em> = finta cazada (Turnover).</li>
+            <li><strong>Punt:</strong> Opción A (I+M+Y+A+V seguro) u Opción B (cambia I por P: X bloqueado, ⚡ +R extra, T+REF T recupera el pateador, Hail/Mary sin retorno). Retorno: V + P o Fair Catch.</li>
+            <li><strong>Field Goal:</strong> Quema 1 carta de ataque. La defensa intenta bloquear con P+REF (doble X = bloqueado). Si no, tiras <strong>I + M + Y + V</strong>; válido si llega o cruza la línea de gol (+3 pts).</li>
+            <li><strong>Touchdown (+6):</strong> Punto Extra (+1, P+REF, falla con doble X) o Conversión de 2 pts desde la yarda 2.</li>
+            <li><strong>Safety (+2):</strong> Si placan al ataque en su propia endzone; el ataque despeja (Punt) desde su yarda 20.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== TIMEOUT MODAL ======================== -->
+  <div id="timeout-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="timeout-modal"></div>
+    <div class="modal-content modal-sm">
+      <div class="modal-header">
+        <h2>⏱️ Tiempo Muerto</h2>
+        <button type="button" class="modal-close" data-close="timeout-modal">✕</button>
+      </div>
+      <div class="timeout-body">
+        <p id="to-modal-desc">Elige una opción estratégica:</p>
+        <button type="button" class="btn btn-gold btn-block" id="btn-to-refresh">
+          🔄 Barajar mano y robar 8 cartas nuevas
+        </button>
+        <div class="to-recover-section">
+          <h4>O recuperar 1 carta del descarte (+1 al reloj):</h4>
+          <div class="to-discard-list" id="to-discard-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== 3D DICE INSPECTOR MODAL ======================== -->
+  <div id="dice-inspector-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="dice-inspector-modal"></div>
+    <div class="modal-content modal-dice">
+      <div class="modal-header">
+        <h2>🎲 Visor de Dados 3D</h2>
+        <button type="button" class="modal-close" data-close="dice-inspector-modal">✕</button>
+      </div>
+      <div class="dice-sel-strip" id="dice-sel-strip"></div>
+      <div class="dice-insp-body">
+        <div class="cube-stage-wrap">
+          <div class="cube-stage" id="cube-stage" title="Arrastra para girar el dado en 3D">
+            <div class="cube-3d" id="cube-3d">
+              <div class="cube-face face-front" data-face="0"></div>
+              <div class="cube-face face-right" data-face="1"></div>
+              <div class="cube-face face-back" data-face="2"></div>
+              <div class="cube-face face-left" data-face="3"></div>
+              <div class="cube-face face-top" data-face="4"></div>
+              <div class="cube-face face-bottom" data-face="5"></div>
+            </div>
+          </div>
+          <div class="cube-drag-hint">Arrastra o desliza el dado para girarlo en 3D</div>
+          <div class="cube-controls">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-dice-test-roll">🎲 Probar tirada</button>
+            <button type="button" class="btn btn-sm btn-outline" id="btn-dice-autospin">↻ Auto-girar</button>
+          </div>
+        </div>
+        <div class="dice-insp-info">
+          <div class="di-head">
+            <h3 id="di-name">Dado Rojo</h3>
+            <span class="di-cat" id="di-category">Carrera</span>
+          </div>
+          <p class="di-desc" id="di-desc"></p>
+          <div class="di-stats" id="di-stats"></div>
+          <div class="di-faces-label">Las 6 caras (toca una para girarla al frente):</div>
+          <div class="di-faces-grid" id="di-faces-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== ONLINE COMING SOON MODAL ======================== -->
+  <div id="online-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="online-modal"></div>
+    <div class="modal-content modal-sm">
+      <div class="modal-header">
+        <h2>🌐 Multijugador Online</h2>
+        <button type="button" class="modal-close" data-close="online-modal">✕</button>
+      </div>
+      <div class="online-body">
+        <div class="online-icon">🚧</div>
+        <h3>Próximamente</h3>
+        <p>Este tercer modo se implementará en la siguiente fase para que puedas jugar partidas privadas o públicas en tiempo real desde cualquier dispositivo.</p>
+        <p>Por ahora, disfruta del modo <strong>1 Jugador vs Bot</strong> (Fácil, Medio y Difícil) o <strong>1 Dispositivo (2 Jugadores)</strong>.</p>
+        <button type="button" class="btn btn-primary btn-block" data-close="online-modal">Entendido</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== GAME OVER MODAL ======================== -->
+  <div id="gameover-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content modal-sm">
+      <div class="modal-header">
+        <h2 id="go-title">🏆 Final del Partido</h2>
+      </div>
+      <div class="go-body">
+        <div class="go-scoreboard">
+          <div class="go-team go-home">
+            <span id="go-home-name">HOME</span>
+            <strong id="go-home-score">0</strong>
+          </div>
+          <span class="go-dash">-</span>
+          <div class="go-team go-away">
+            <span id="go-away-name">AWAY</span>
+            <strong id="go-away-score">0</strong>
+          </div>
+        </div>
+        <p class="go-reason" id="go-reason"></p>
+        <table class="go-stats-table" id="go-stats-table"></table>
+        <div class="go-actions">
+          <button type="button" class="btn btn-primary btn-block" id="btn-rematch">REVANCHA</button>
+          <button type="button" class="btn btn-outline btn-block" id="btn-go-menu">MENÚ PRINCIPAL</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="js/data.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/tutorial.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
