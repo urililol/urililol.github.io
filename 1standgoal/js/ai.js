@@ -8,6 +8,7 @@ const BotAI = (() => {
   const { DICE_DEFS, OFFENSE_PLAYS, DEFENSE_PLAYS, OFFENSE_MAP, DEFENSE_MAP, MATCHUP_MATRIX } = window.GAME_DATA;
 
   const CELL_STATS = {};
+  const MATCHUP_STATS_CACHE = new Map();
 
   function convolve(distA, distB) {
     const out = new Map();
@@ -49,9 +50,10 @@ const BotAI = (() => {
     return m;
   }
 
-  function initStats() {
+  function computeMatrixStats(offDiceMap, defFaceArr) {
+    const table = {};
     for (const off of OFFENSE_PLAYS) {
-      CELL_STATS[off.id] = {};
+      table[off.id] = {};
       for (const def of DEFENSE_PLAYS) {
         const dice = MATCHUP_MATRIX[off.id][def.id];
         const yardDice = dice.filter(d => DICE_DEFS[d].kind === 'yardage');
@@ -59,10 +61,12 @@ const BotAI = (() => {
 
         let dist = new Map([[0, 1]]);
         for (const yd of yardDice) {
-          dist = convolve(dist, singleDieDist(DICE_DEFS[yd].faces));
+          const faces = (offDiceMap && offDiceMap[yd]) ? offDiceMap[yd] : DICE_DEFS[yd].faces;
+          dist = convolve(dist, singleDieDist(faces));
         }
         if (defCount > 0) {
-          dist = convolve(dist, minOfKBlackDist(DICE_DEFS.D.faces, defCount));
+          const dFaces = defFaceArr || DICE_DEFS.D.faces;
+          dist = convolve(dist, minOfKBlackDist(dFaces, defCount));
         }
 
         let ev = 0;
@@ -74,18 +78,43 @@ const BotAI = (() => {
           entries.push([v, prob]);
         }
         const variance = Math.max(0, e2 - ev * ev);
-        CELL_STATS[off.id][def.id] = { ev, std: Math.sqrt(variance), entries };
+        table[off.id][def.id] = { ev, std: Math.sqrt(variance), entries };
       }
     }
+    return table;
   }
 
-  function probAtLeast(offId, defId, target) {
-    const st = CELL_STATS[offId][defId];
+  function initStats() {
+    const base = computeMatrixStats(null, null);
+    for (const k of Object.keys(base)) CELL_STATS[k] = base[k];
+  }
+
+  function getMatchupStats(state) {
+    if (!state || !state.teamProfiles) return CELL_STATS;
+    const offProfile = state.teamProfiles[state.offenseTeam];
+    const defTeam = state.offenseTeam === 'home' ? 'away' : 'home';
+    const defProfile = state.teamProfiles[defTeam];
+    if (!offProfile || !defProfile) return CELL_STATS;
+    if (offProfile.id === 'DEFAULT' && defProfile.id === 'DEFAULT') return CELL_STATS;
+
+    const key = `${offProfile.id}__${defProfile.id}`;
+    if (!MATCHUP_STATS_CACHE.has(key)) {
+      MATCHUP_STATS_CACHE.set(key, computeMatrixStats(offProfile.dice, defProfile.dice.D));
+    }
+    return MATCHUP_STATS_CACHE.get(key);
+  }
+
+  function probAtLeastFromStats(cellStats, offId, defId, target) {
+    const st = cellStats[offId][defId];
     let p = 0;
     for (const [v, prob] of st.entries) {
       if (v >= target) p += prob;
     }
     return p;
+  }
+
+  function probAtLeast(offId, defId, target) {
+    return probAtLeastFromStats(CELL_STATS, offId, defId, target);
   }
 
   function getStats(offId, defId) {
@@ -257,6 +286,7 @@ const BotAI = (() => {
     const defDist = difficulty === 'hard'
       ? getRemainingDist('defense', memory ? memory.seenDefCards : {}, memory, state)
       : Object.fromEntries(DEFENSE_PLAYS.map(dp => [dp.id, 1 / DEFENSE_PLAYS.length]));
+    const cellStats = getMatchupStats(state);
 
     const scored = playable.map(card => {
       const pid = card.playId;
@@ -265,11 +295,11 @@ const BotAI = (() => {
 
       for (const dp of DEFENSE_PLAYS) {
         const w = defDist[dp.id] || 0;
-        const st = CELL_STATS[pid][dp.id];
+        const st = cellStats[pid][dp.id];
         expEV += w * Math.min(toGoal, st.ev);
         expStd += w * st.std;
-        expFirst += w * probAtLeast(pid, dp.id, toFirst);
-        expTD += w * probAtLeast(pid, dp.id, toGoal);
+        expFirst += w * probAtLeastFromStats(cellStats, pid, dp.id, toFirst);
+        expTD += w * probAtLeastFromStats(cellStats, pid, dp.id, toGoal);
       }
 
       let score = expEV;
@@ -317,6 +347,7 @@ const BotAI = (() => {
           const legal = OFFENSE_PLAYS.filter(p => isOffPlayLegal(p.id, toGoal));
           return Object.fromEntries(OFFENSE_PLAYS.map(op => [op.id, isOffPlayLegal(op.id, toGoal) ? 1 / legal.length : 0]));
         })();
+    const cellStats = getMatchupStats(state);
 
     const scored = hand.map(card => {
       const pid = card.playId;
@@ -325,10 +356,10 @@ const BotAI = (() => {
       for (const op of OFFENSE_PLAYS) {
         const w = offDist[op.id] || 0;
         if (w === 0) continue;
-        const st = CELL_STATS[op.id][pid];
+        const st = cellStats[op.id][pid];
         expAllowed += w * st.ev;
-        expFirstAllowed += w * probAtLeast(op.id, pid, toFirst);
-        expTDAllowed += w * probAtLeast(op.id, pid, toGoal);
+        expFirstAllowed += w * probAtLeastFromStats(cellStats, op.id, pid, toFirst);
+        expTDAllowed += w * probAtLeastFromStats(cellStats, op.id, pid, toGoal);
       }
 
       let score = -expAllowed;
@@ -361,22 +392,30 @@ const BotAI = (() => {
     const oppTeam = state.offenseTeam === 'home' ? 'away' : 'home';
     const diff = state.scores[state.offenseTeam] - state.scores[oppTeam];
     const cardsLeft = state.teams[state.offenseTeam].deck.length + state.teams[state.offenseTeam].hand.length;
-    // Official FG dice = Iv + Br + Y + G (avg 4 + 6 + 8 + 12 = 30 yds, min 19, max 42!)
-    const canFG = toGoal <= 38 && cardsLeft >= 1;
+    // Calculate offense team's actual FG average (Iv + Br + Y + G)
+    const offProfile = state.teamProfiles && state.teamProfiles[state.offenseTeam];
+    const fgDiceIds = ['Iv', 'Br', 'Y', 'G'];
+    const fgAvg = fgDiceIds.reduce((sum, id) => {
+      const faces = (offProfile && offProfile.dice && offProfile.dice[id]) ? offProfile.dice[id] : DICE_DEFS[id].faces;
+      return sum + faces.reduce((a, b) => a + b, 0) / faces.length;
+    }, 0);
+    const maxFGRange = Math.round(fgAvg + 10);
+    const goodFGRange = Math.round(fgAvg + (difficulty === 'hard' ? 2 : -1));
+    const canFG = toGoal <= maxFGRange && cardsLeft >= 1;
 
     if (difficulty === 'easy') {
-      if (canFG && toGoal <= 26 && Math.random() < 0.75) return 'fg';
+      if (canFG && toGoal <= Math.round(fgAvg - 4) && Math.random() < 0.75) return 'fg';
       if (toFirst <= 2 && toGoal <= 50 && Math.random() < 0.65) return 'go';
       if (toGoal <= 42) return Math.random() < 0.5 ? 'go' : 'punt';
       return 'punt';
     }
 
     if (state.half === 2 && cardsLeft <= 5 && diff < -3) return 'go';
-    if (state.half === 2 && cardsLeft <= 5 && diff < 0 && diff >= -3 && canFG && toGoal <= 34) return 'fg';
-    if (state.half === 3 && canFG && toGoal <= 35) return 'fg';
+    if (state.half === 2 && cardsLeft <= 5 && diff < 0 && diff >= -3 && canFG && toGoal <= Math.round(fgAvg + 4)) return 'fg';
+    if (state.half === 3 && canFG && toGoal <= Math.round(fgAvg + 5)) return 'fg';
 
     if (toFirst <= 1 && toGoal <= 4) return 'go';
-    if (canFG && toGoal <= (difficulty === 'hard' ? 32 : 29) && (toFirst >= 3 || toGoal > 10)) return 'fg';
+    if (canFG && toGoal <= goodFGRange && (toFirst >= 3 || toGoal > 10)) return 'fg';
     if (difficulty === 'hard' && toFirst <= 2 && toGoal <= 55) return 'go';
     if (difficulty === 'medium' && toFirst <= 2 && toGoal <= 40) return 'go';
     if (toGoal <= 36 && !canFG) return 'go';
@@ -404,6 +443,14 @@ const BotAI = (() => {
     return 'A';
   }
 
+  function choosePuntReplaceDie(state, difficulty) {
+    const toGoal = state.offenseTeam === 'home' ? 100 - state.ballPos : state.ballPos;
+    // Near opponent 35-45, replace a big die (G or Bl) to avoid touchback; otherwise replace Iv
+    if (difficulty === 'hard' && toGoal <= 42) return 'G';
+    if (difficulty === 'hard' && toGoal <= 48) return 'Bl';
+    return 'Iv';
+  }
+
   function choosePenaltyDecision(state, penaltyInfo, difficulty) {
     // penaltyInfo: { againstTeam, deciderTeam, penYds, isAutoFirst, rawNetYards }
     // Return true = ACCEPT penalty, false = DECLINE penalty
@@ -426,14 +473,20 @@ const BotAI = (() => {
     const offCards = state.teams[team].deck.length + state.teams[team].hand.length;
     if (difficulty === 'hard' && state.half === 2 && diff < 0 && offCards <= 8) return 'onside';
     if (difficulty === 'medium' && state.half === 2 && diff < -3 && offCards <= 5) return 'onside';
+    if (state.optRules && state.optRules.squibKick && state.half >= 2 && diff > 0 && offCards <= 8) {
+      if (difficulty === 'hard' && Math.random() < 0.55) return 'squib';
+      if (difficulty === 'medium' && Math.random() < 0.35) return 'squib';
+    }
     if (difficulty === 'easy' && Math.random() < 0.08) return 'onside';
     return 'deep';
   }
 
   function chooseKickoffReturn(state, difficulty) {
-    // Official Kickoff Return = R+Iv+Br+Bl+P (avg 2+4+6+10 = 22 yds, X = Touchback at 20!)
-    // Returning is strictly higher EV than taking Touchback at 20!
+    // d20 kickoff return averages 10 + 10.5 = 20.5 + reroll on 20; standard R+Iv+Br+Bl+P avg 22 (X=TB 20)
     if (difficulty === 'easy') return Math.random() < 0.7 ? 'return' : 'touchback';
+    if (state.optRules && state.optRules.d20SpecialTeams && difficulty === 'medium') {
+      return Math.random() < 0.8 ? 'return' : 'touchback';
+    }
     return 'return';
   }
 
@@ -493,10 +546,45 @@ const BotAI = (() => {
     return null;
   }
 
+  function chooseTimeoutResponse(team, state, difficulty) {
+    const t = state.teams[team];
+    if (difficulty === 'easy') return { action: 'keep', cardUid: null };
+    const isOff = team === state.offenseTeam;
+    if (t.discard.length > 0 && Math.random() < (difficulty === 'hard' ? 0.65 : 0.45)) {
+      let best = t.discard[t.discard.length - 1];
+      if (isOff) {
+        best = t.discard.find(c => OFFENSE_MAP[c.playId] && OFFENSE_MAP[c.playId].type === 'pass') || best;
+      }
+      return { action: 'recover', cardUid: best.uid };
+    }
+    if (difficulty === 'hard' && t.deck.length >= 8 && Math.random() < 0.25) {
+      return { action: 'refresh', cardUid: null };
+    }
+    return { action: 'keep', cardUid: null };
+  }
+
+  function shouldDefenseTimeoutStopBurn(state, difficulty) {
+    if (difficulty === 'easy') return false;
+    const defTeam = state.offenseTeam === 'home' ? 'away' : 'home';
+    const t = state.teams[defTeam];
+    if (t.timeouts <= 0) return false;
+    const diff = state.scores[defTeam] - state.scores[state.offenseTeam];
+    const offCardsLeft = state.teams[state.offenseTeam].deck.length + state.teams[state.offenseTeam].hand.length;
+    if (state.half === 2 && diff < 0 && offCardsLeft <= (difficulty === 'hard' ? 14 : 9)) {
+      return true;
+    }
+    if (state.half >= 3 && diff <= 0 && offCardsLeft <= 8) {
+      return true;
+    }
+    return false;
+  }
+
   return {
     CELL_STATS,
+    getMatchupStats,
     getStats,
     probAtLeast,
+    probAtLeastFromStats,
     isOffPlayLegal,
     createMemory,
     recordPlay,
@@ -506,6 +594,7 @@ const BotAI = (() => {
     chooseFourthDownAction,
     chooseFakeKick,
     choosePuntOption,
+    choosePuntReplaceDie,
     choosePenaltyDecision,
     chooseKickoffType,
     chooseKickoffReturn,
@@ -514,6 +603,8 @@ const BotAI = (() => {
     choosePassClockBurn,
     chooseBreakawayKeepDown,
     shouldCallTimeout,
+    chooseTimeoutResponse,
+    shouldDefenseTimeoutStopBurn,
   };
 })();
 

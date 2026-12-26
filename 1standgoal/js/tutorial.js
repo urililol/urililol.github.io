@@ -16,7 +16,213 @@ const TutorialManager = (() => {
   let playbookViewedInStep = false;
   let currentSpotlightEl = null;
 
+  // ---- Spanish Web Speech API Narration ----
+  const VOICE_ENABLED_KEY = 'fg_tut_voice_v1';
+  const VOICE_RATE_KEY = 'fg_tut_rate_v1';
+  const VOICE_RATES = [0.9, 1.0, 1.15, 1.3];
+  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+
+  let voiceEnabled = (() => {
+    try {
+      const saved = localStorage.getItem(VOICE_ENABLED_KEY);
+      return saved === null ? true : saved === '1';
+    } catch (_) {
+      return true;
+    }
+  })();
+  let voiceRate = (() => {
+    try {
+      const saved = parseFloat(localStorage.getItem(VOICE_RATE_KEY));
+      return Number.isFinite(saved) && saved >= 0.8 && saved <= 1.5 ? saved : 1.0;
+    } catch (_) {
+      return 1.0;
+    }
+  })();
+  let selectedVoice = null;
+  let lastSpokenHint = '';
+  let controlsBound = false;
+
   const $ = id => document.getElementById(id);
+
+  function pickSpanishVoice() {
+    if (!speechSupported) return null;
+    try {
+      const voices = window.speechSynthesis.getVoices() || [];
+      if (!voices.length) return null;
+      const esES = voices.filter(v => /^es[-_]ES$/i.test(v.lang));
+      const preferred = esES.find(v => /natural|neural|google|microsoft|helena|alvaro|elvira|pablo|monica|jorge/i.test(v.name)) || esES[0];
+      if (preferred) return preferred;
+      const anyEs = voices.filter(v => /^es/i.test(v.lang));
+      return anyEs[0] || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function cleanTextForSpeech(rawHtml) {
+    if (!rawHtml) return '';
+    return String(rawHtml)
+      .replace(/<br\s*\/?>/gi, '. ')
+      .replace(/<\/?(strong|em|span|code|b|i|small)[^>]*>/gi, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/gi, ' y ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&lt;/gi, ' menor que ')
+      .replace(/&gt;/gi, ' mayor que ')
+      .replace(/&quot;/gi, '"')
+      .replace(/[🎓🏈⚡🚩🔥🃏⏱📊⚙️ⓘ→•🎉🏆🤖🏠🔁🔊🔇]/g, ' ')
+      .replace(/1st\s*&\s*Goal/gi, 'First and Goal')
+      .replace(/1st\s*Down/gi, 'primer down')
+      .replace(/1ST\s*[–-]\s*4TH/gi, 'primero a cuarto')
+      .replace(/3RD\s*&\s*2/gi, 'tercero y dos')
+      .replace(/1ST\s*&\s*GOAL/gi, 'primero y gol')
+      .replace(/R\s*\+\s*I\s*\+\s*M\s*\+\s*A\s*\+\s*P/g, 'Rojo, Marfil, Marrón, Azul y dado de Jugada')
+      .replace(/R\s*\+\s*M\s*\+\s*P\s*\+\s*REF/g, 'Rojo, Marrón, Jugada y Árbitro')
+      .replace(/P\s*\+\s*REF/g, 'Jugada y Árbitro')
+      .replace(/R\s*,\s*I\s*,\s*M/g, 'Rojo, Marfil y Marrón')
+      .replace(/Y\s*,\s*A\s*,\s*V/g, 'Amarillo, Azul y Verde')
+      .replace(/P\s*,\s*REF\s*,\s*PEN/g, 'Jugada, Árbitro y Penalización')
+      .replace(/\bREF\b/g, 'Árbitro')
+      .replace(/\bPEN\b/g, 'Penalización')
+      .replace(/\bOVR\b/g, 'valoración global')
+      .replace(/\bPAT\b/g, 'punto extra')
+      .replace(/\bFG\b/g, 'field goal')
+      .replace(/\bTD\b/g, 'touchdown')
+      .replace(/\byds\.?\b/gi, 'yardas')
+      .replace(/\bpts\.?\b/gi, 'puntos')
+      .replace(/\bOPC\.\s*B\b/gi, 'opción B')
+      .replace(/≤\s*(\d+)/g, 'a o menos de $1')
+      .replace(/≥\s*(\d+)/g, '$1 o más')
+      .replace(/\b5A\b/g, 'cinco A')
+      .replace(/\s*\(\s*\)\s*/g, ' ')
+      .replace(/\s+([.,;:!?])/g, '$1')
+      .replace(/\.\s*\./g, '.')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
+  function updateVoiceUI() {
+    const wrap = $('tut-voice-controls');
+    if (wrap) wrap.classList.toggle('hidden', !speechSupported);
+    const toggleBtn = $('btn-tut-voice-toggle');
+    if (toggleBtn) {
+      toggleBtn.textContent = voiceEnabled ? '🔊 Voz: ON' : '🔇 Voz: OFF';
+      toggleBtn.classList.toggle('voice-off', !voiceEnabled);
+    }
+    const rateBtn = $('btn-tut-voice-rate');
+    if (rateBtn) {
+      rateBtn.textContent = `${voiceRate.toFixed(voiceRate === 1.15 ? 2 : 1)}x`;
+    }
+    const replayBtn = $('btn-tut-voice-replay');
+    if (replayBtn) {
+      replayBtn.disabled = !speechSupported;
+    }
+  }
+
+  function stopNarration() {
+    if (!speechSupported) return;
+    try {
+      window.speechSynthesis.cancel();
+    } catch (_) {}
+    const toggleBtn = $('btn-tut-voice-toggle');
+    if (toggleBtn) toggleBtn.classList.remove('speaking');
+  }
+
+  function speakText(text, force = false) {
+    if (!speechSupported || (!voiceEnabled && !force)) return;
+    const clean = cleanTextForSpeech(text);
+    if (!clean) return;
+    try {
+      window.speechSynthesis.cancel();
+      if (!selectedVoice) selectedVoice = pickSpanishVoice();
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = selectedVoice ? selectedVoice.lang : 'es-ES';
+      if (selectedVoice) utter.voice = selectedVoice;
+      utter.rate = voiceRate;
+      utter.pitch = 1.0;
+
+      const toggleBtn = $('btn-tut-voice-toggle');
+      utter.onstart = () => {
+        if (toggleBtn && active) toggleBtn.classList.add('speaking');
+      };
+      utter.onend = () => {
+        if (toggleBtn) toggleBtn.classList.remove('speaking');
+      };
+      utter.onerror = () => {
+        if (toggleBtn) toggleBtn.classList.remove('speaking');
+      };
+
+      window.speechSynthesis.speak(utter);
+    } catch (_) {}
+  }
+
+  function speakCurrentStep(force = false) {
+    if (!active) return;
+    const step = STEPS[stepIndex];
+    if (!step) return;
+    const titleSpoken = step.title.replace(/^\d+\.\s*/, '');
+    const hint = step.actionHint || '';
+    lastSpokenHint = hint;
+    const script = [titleSpoken, step.body, hint].filter(Boolean).join('. ');
+    speakText(script, force);
+  }
+
+  function bindVoiceControls() {
+    if (controlsBound) {
+      updateVoiceUI();
+      return;
+    }
+    controlsBound = true;
+
+    if (speechSupported) {
+      selectedVoice = pickSpanishVoice();
+      try {
+        window.speechSynthesis.addEventListener('voiceschanged', () => {
+          selectedVoice = pickSpanishVoice();
+        });
+      } catch (_) {}
+      window.addEventListener('beforeunload', stopNarration);
+    }
+
+    const toggleBtn = $('btn-tut-voice-toggle');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        S().playClick();
+        voiceEnabled = !voiceEnabled;
+        try { localStorage.setItem(VOICE_ENABLED_KEY, voiceEnabled ? '1' : '0'); } catch (_) {}
+        updateVoiceUI();
+        if (voiceEnabled) {
+          speakCurrentStep(true);
+        } else {
+          stopNarration();
+        }
+      });
+    }
+
+    const replayBtn = $('btn-tut-voice-replay');
+    if (replayBtn) {
+      replayBtn.addEventListener('click', () => {
+        S().playClick();
+        speakCurrentStep(true);
+      });
+    }
+
+    const rateBtn = $('btn-tut-voice-rate');
+    if (rateBtn) {
+      rateBtn.addEventListener('click', () => {
+        S().playClick();
+        const curIdx = VOICE_RATES.findIndex(r => Math.abs(r - voiceRate) < 0.02);
+        voiceRate = VOICE_RATES[(curIdx + 1) % VOICE_RATES.length];
+        try { localStorage.setItem(VOICE_RATE_KEY, String(voiceRate)); } catch (_) {}
+        updateVoiceUI();
+        if (voiceEnabled && speechSupported && window.speechSynthesis.speaking) {
+          speakCurrentStep(true);
+        }
+      });
+    }
+
+    updateVoiceUI();
+  }
 
   function makeCuratedHand(side, playIds) {
     return playIds.map((pid, i) => ({
@@ -93,7 +299,7 @@ const TutorialManager = (() => {
     {
       title: '2. El Reloj (Mazo = Tiempo)',
       spotlight: '.hud-meta',
-      body: 'Aquí no hay cronómetro: <strong>el mazo del equipo atacante ES el reloj</strong> (empieza en 60 cartas). Cada jugada gasta 1 carta; las <strong>carreras queman 1 extra automáticamente</strong> y los pases completados te dejan decidir. Cuando el ataque llega a 0 cartas, acaba la mitad. Además tienes <strong>3 tiempos muertos (⏱)</strong> por mitad.',
+      body: 'Aquí no hay cronómetro: <strong>el mazo del equipo atacante ES el reloj</strong> (60 cartas). Cada jugada gasta 1 carta; las <strong>carreras queman 1 extra</strong> y los pases completados te dejan decidir. Al cambiar de posesión se baraja la mano en el mazo propio y se pasa al rival (<strong>los descartes se conservan</strong>). Con <strong>3 tiempos muertos (⏱)</strong> por mitad, <strong>ambos jugadores</strong> pueden recuperar 1 carta o barajar su mano (mismo nº de cartas), ¡y la Defensa puede frenar una quema de reloj!',
       actionHint: 'Mira el contador de cartas 🃏 y tiempos muertos ⏱ arriba.',
       showNext: true,
       nextLabel: 'Siguiente →',
@@ -315,7 +521,7 @@ const TutorialManager = (() => {
     {
       title: '8. Penalizaciones (🚩) y 5A',
       spotlight: '#hand-carousel',
-      body: 'Cuando sale <strong>🚩 Bandera</strong> en el dado P, se lanzan los dados de <strong>Árbitro (REF)</strong> y <strong>Penalización (PEN)</strong>. Si sale <strong>O</strong> (Ataque) o <strong>D</strong> (Defensa): se ignoran las yardas de la jugada, <strong>ambas cartas vuelven a la mano</strong> y se repite el down. Con <strong>5A</strong> defensivo hay <strong>1st Down automático</strong>.',
+      body: 'Cuando sale <strong>🚩 Bandera</strong> en el dado P, se lanzan <strong>Árbitro (REF)</strong> y <strong>Penalización (PEN)</strong>. Si sale <strong>O</strong> o <strong>D</strong>, el rival decide <strong>Aceptar o Declinar</strong>. La mitad de la distancia solo se aplica si la falta entraría en la endzone (redondeada arriba, máx. yarda 1). Si acepta: vuelven las cartas y se repite el down (con <strong>5A</strong> defensivo o si cruza el marcador, <strong>1st Down automático</strong>).',
       actionHint: 'Juega cualquier carta y resuelve la bandera amarilla.',
       showNext: false,
       scriptedBotDef: 'COVER',
@@ -428,7 +634,7 @@ const TutorialManager = (() => {
     {
       title: '10. Touchdown (+6) y Punto Extra',
       spotlight: '#hand-carousel',
-      body: 'Estás en <strong>1ST &amp; GOAL</strong> en la yarda 8 rival. ¡Anota un <strong>Touchdown (+6)</strong>! Tras anotar podrás elegir <strong>Punto Extra (+1)</strong> lanzando <em>P + REF</em> (solo falla con doble <em>X</em>) o <strong>Conversión de 2 pts</strong> desde la yarda 2. <em>(En 4º down también puedes elegir Punt o Field Goal dentro de la yarda 40, quemando 1 carta.)</em>',
+      body: 'Estás en <strong>1ST &amp; GOAL</strong> en la yarda 8 rival. ¡Anota un <strong>Touchdown (+6)</strong>! Tras anotar podrás elegir <strong>Punto Extra (+1)</strong> lanzando <em>P + REF</em> (solo falla con doble <em>X</em>) o <strong>Conversión de 2 pts</strong> desde la yarda 2 (<em>Turnover o falta ofensiva = fallo</em>). <em>(En 4º down también puedes elegir Punt —cambiando cualquier dado por P en Opción B— o Field Goal sin límite de yardas, descartando 1 carta de la mano.)</em>',
       actionHint: 'Elige una jugada, lanza y anota tu primer Touchdown.',
       showNext: false,
       scriptedBotDef: 'PREVENT',
@@ -536,23 +742,42 @@ const TutorialManager = (() => {
       },
     },
 
-    // Step 12: Reglas Avanzadas y Graduación
+    // Step 12: Reglas Avanzadas
     {
-      title: '12. ¡Graduado! Reglas Avanzadas',
+      title: '12. Reglas Avanzadas Oficiales',
       spotlight: '#field-wrapper',
-      body: 'Ya dominas todo <strong>1st &amp; Goal</strong>. Últimos 4 ases bajo la manga:<br>' +
-        '• <strong>Onside Kick:</strong> desde tu yarda 30 (<em>R+R+M+P+REF</em>); recuperas si sumas <strong>≥10 y sale T</strong>.<br>' +
-        '• <strong>Hail Mary:</strong> última jugada de la mitad desde tu yarda 35+; <strong>HAIL + MARY</strong> = ¡TD milagroso!<br>' +
+      body: 'Últimos ases oficiales bajo la manga:<br>' +
+        '• <strong>Onside Kick:</strong> desde tu yarda 30 (<em>R+M+P+REF</em>); recuperas si sumas <strong>≥10 y sale T</strong>. Si falla, avanza solo las yardas sacadas.<br>' +
+        '• <strong>Hail Mary:</strong> última jugada (incl. prórroga) desde tu yarda 35+; descarta tu mano restante y <strong>HAIL + MARY</strong> = ¡TD milagroso!<br>' +
         '• <strong>Safety (+2):</strong> placar al ataque en su propia endzone.<br>' +
-        '• <strong>Prórroga:</strong> si hay empate, <strong>muerte súbita</strong> (el primero que anote gana).',
-      actionHint: '🎓 ¡Tutorial completado! Ya estás listo para jugar un partido real.',
+        '• <strong>Prórroga:</strong> muerte súbita pura (el primero que anote TD, FG o Safety gana al instante, sin PAT).',
+      actionHint: 'Avanza al último paso para ver Equipos NFL, Comparador y Opcionales.',
+      showNext: true,
+      nextLabel: 'NFL y Opcionales →',
+      setup(st) {
+        E().clearForcedRolls();
+        st.phase = 'POST_SPECIAL_READY';
+        st.pendingNextPhase = 'NEXT_PLAY';
+        st.commentary = '🎓 Tutorial Paso 12: Reglas especiales y prórroga.';
+      },
+    },
+
+    // Step 13: Equipos NFL, Comparador de Dados y Reglas Opcionales
+    {
+      title: '13. ¡Graduado! NFL, 📊 y ⚙️',
+      spotlight: '.hud-actions',
+      body: 'Ya dominas el juego base. Para llevarlo al siguiente nivel:<br>' +
+        '• <strong>32 Equipos NFL:</strong> cada franquicia ajusta sus <strong>7 dados de equipo</strong> (<em>RUN, PASS, DEF</em>), dejando fijos <code>P, REF, PEN</code>. Incluye opción de equipo aleatorio para el Bot.<br>' +
+        '• <strong>Comparador de Dados (📊):</strong> compara las 6 caras, media, Δ vs base, rango y volatilidad (σ) de cualquier dado entre los 32 equipos.<br>' +
+        '• <strong>Reglas Opcionales (⚙️):</strong> activa cuando quieras <em>Turnovers opcionales</em>, <em>3 Breakaways = TD</em>, <em>Squib Kick</em>, <em>Advanced Broken Plays (-3)</em> y <em>Kickoffs/Punts con d20</em>.',
+      actionHint: '🎓 ¡Tutorial completado! Ya estás listo para dominar la liga.',
       showNext: false,
       isFinal: true,
       setup(st) {
         E().clearForcedRolls();
         st.phase = 'POST_SPECIAL_READY';
         st.pendingNextPhase = 'NEXT_PLAY';
-        st.commentary = '🏆 ¡Has completado el tutorial oficial de 1st & Goal!';
+        st.commentary = '🏆 ¡Has completado el tutorial completo de 1st & Goal!';
       },
     },
   ];
@@ -568,6 +793,8 @@ const TutorialManager = (() => {
     stepInitialized = false;
     subStage = 0;
     playbookViewedInStep = false;
+    lastSpokenHint = '';
+    bindVoiceControls();
     const cfg = {
       mode: '1p',
       difficulty: 'medium',
@@ -582,6 +809,7 @@ const TutorialManager = (() => {
   function exit(afterAction = null) {
     active = false;
     stepInitialized = false;
+    stopNarration();
     clearSpotlight();
     E().clearForcedRolls();
     const coach = $('tutorial-coach');
@@ -601,6 +829,7 @@ const TutorialManager = (() => {
     }
     stepIndex = idx;
     stepInitialized = true;
+    lastSpokenHint = '';
     const step = STEPS[stepIndex];
     const st = UI().getState();
     if (runSetup && step.setup && st) {
@@ -614,6 +843,9 @@ const TutorialManager = (() => {
     UI().render();
     renderCoachBanner();
     setSpotlight(step.spotlight);
+    if (voiceEnabled) {
+      speakCurrentStep(false);
+    }
   }
 
   function renderCoachBanner(override = null) {
@@ -703,6 +935,10 @@ const TutorialManager = (() => {
     const override = step.onRender ? step.onRender(st) : null;
     if (active && step === STEPS[stepIndex]) {
       renderCoachBanner(override);
+      if (override && override.actionHint && override.actionHint !== lastSpokenHint) {
+        lastSpokenHint = override.actionHint;
+        if (voiceEnabled) speakText(override.actionHint, false);
+      }
     }
   }
 
@@ -713,6 +949,10 @@ const TutorialManager = (() => {
       step.onPlaybookViewed();
       const override = step.onRender ? step.onRender(UI().getState()) : null;
       renderCoachBanner(override);
+      if (override && override.actionHint && override.actionHint !== lastSpokenHint) {
+        lastSpokenHint = override.actionHint;
+        if (voiceEnabled) speakText(override.actionHint, false);
+      }
     }
   }
 

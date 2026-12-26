@@ -46,6 +46,13 @@
                 <button type="button" class="seg-btn" data-value="away">AWAY (Oro)</button>
               </div>
             </div>
+            <div class="opt-group">
+              <span class="opt-label">Dados / Equipos</span>
+              <div class="segmented" id="teams-mode-1p">
+                <button type="button" class="seg-btn active" data-value="default">Default</button>
+                <button type="button" class="seg-btn" data-value="nfl">Equipos NFL (32)</button>
+              </div>
+            </div>
           </div>
           <button type="button" class="btn btn-primary btn-block" id="btn-start-1p">
             JUGAR VS BOT
@@ -66,25 +73,32 @@
               <label class="opt-label" for="input-away-name">Equipo AWAY (Oro)</label>
               <input id="input-away-name" class="text-input" type="text" maxlength="12" value="AWAY" placeholder="AWAY" />
             </div>
+            <div class="opt-group">
+              <span class="opt-label">Dados / Equipos</span>
+              <div class="segmented" id="teams-mode-2p">
+                <button type="button" class="seg-btn active" data-value="default">Default</button>
+                <button type="button" class="seg-btn" data-value="nfl">Equipos NFL (32)</button>
+              </div>
+            </div>
           </div>
           <button type="button" class="btn btn-gold btn-block" id="btn-start-2p">
             JUGAR 2 JUGADORES
           </button>
         </article>
 
-        <!-- MODE 3: ONLINE MULTIPLAYER (COMING SOON) -->
-        <article class="mode-card mode-card-soon" data-mode="online">
-          <span class="soon-badge">PRÓXIMAMENTE</span>
+        <!-- MODE 3: ONLINE MULTIPLAYER + TV SPECTATOR MODE -->
+        <article class="mode-card mode-card-online" data-mode="online">
+          <span class="live-badge">EN VIVO · SALAS + TV</span>
           <div class="mode-card-icon">🌐</div>
           <h2>Online Multijugador</h2>
-          <p>Salas privadas y partidas en tiempo real contra amigos o rivales desde cualquier navegador.</p>
+          <p>Salas públicas o privadas con contraseña, reglas por sala, 2 jugadores desde su móvil y <strong>Modo TV Espectador</strong> en pantalla grande.</p>
           <div class="mode-options soon-placeholder">
-            <div class="soon-feature">✓ Salas por código</div>
-            <div class="soon-feature">✓ Sincronización en vivo</div>
-            <div class="soon-feature">✓ Ranking y ligas</div>
+            <div class="soon-feature">✓ Salas públicas y privadas con contraseña</div>
+            <div class="soon-feature">✓ Reglas y equipos NFL por sala</div>
+            <div class="soon-feature">✓ Espectadores en vivo (Modo TV)</div>
           </div>
-          <button type="button" class="btn btn-outline btn-block" id="btn-online-info">
-            VER DETALLES
+          <button type="button" class="btn btn-blue btn-block" id="btn-online-info">
+            🌐 JUGAR ONLINE / MODO TV
           </button>
         </article>
       </div>
@@ -106,9 +120,13 @@
       <footer class="menu-footer">
         <button type="button" class="btn-link" id="btn-menu-dice">🎲 Visor de Dados 3D</button>
         <span class="dot-sep">•</span>
-        <button type="button" class="btn-link" id="btn-menu-playbook">📘 Libro de Jugadas (24 pizarras)</button>
+        <button type="button" class="btn-link" id="btn-menu-compare">📊 Comparador de Dados</button>
         <span class="dot-sep">•</span>
-        <button type="button" class="btn-link" id="btn-menu-rules">📖 Reglamento Completo</button>
+        <button type="button" class="btn-link" id="btn-menu-optrules">⚙️ Opcionales (<span id="menu-opt-count">0</span>)</button>
+        <span class="dot-sep">•</span>
+        <button type="button" class="btn-link" id="btn-menu-playbook">📘 Libro de Jugadas (24)</button>
+        <span class="dot-sep">•</span>
+        <button type="button" class="btn-link" id="btn-menu-rules">📖 Reglamento</button>
         <span class="dot-sep">•</span>
         <button type="button" class="btn-link" id="btn-menu-sound">🔊 Sonido: ON</button>
       </footer>
@@ -148,6 +166,7 @@
         <div class="hud-actions">
           <button type="button" class="icon-btn" id="btn-hud-tutorial" title="Tutorial Interactivo">🎓</button>
           <button type="button" class="icon-btn" id="btn-open-dice" title="Visor de Dados 3D">🎲</button>
+          <button type="button" class="icon-btn" id="btn-open-compare" title="Comparador de Dados (32 NFL)">📊</button>
           <button type="button" class="icon-btn" id="btn-open-playbook" title="Libro de Jugadas">📘</button>
           <button type="button" class="icon-btn" id="btn-open-rules" title="Reglamento">📖</button>
           <button type="button" class="icon-btn" id="btn-toggle-sound" title="Sonido">🔊</button>
@@ -156,15 +175,37 @@
       </div>
     </header>
 
-    <!-- MAIN BOARD AREA -->
-    <main class="table-main">
+    <!-- ONLINE / TV SPECTATOR BROADCAST BAR -->
+    <div id="tv-broadcast-bar" class="tv-broadcast-bar hidden">
+      <div class="tvb-left">
+        <span class="tvb-live-dot"></span>
+        <span class="tvb-role-pill" id="onl-hud-role">🌐 ONLINE</span>
+        <span class="tvb-code">SALA: <strong id="onl-hud-code">------</strong></span>
+        <span class="tvb-viewers" id="onl-hud-viewers">👁 0 espectadores</span>
+      </div>
+      <div class="tvb-actions">
+        <button type="button" class="btn-tiny" id="btn-onl-copy-link">🔗 Copiar enlace</button>
+        <button type="button" class="btn-tiny" id="btn-onl-fullscreen">⛶ Pantalla completa</button>
+        <button type="button" class="btn-tiny tvb-leave" id="btn-onl-leave">🚪 Salir</button>
+      </div>
+    </div>
+
+    <!-- MAIN BOARD AREA (3-COLUMN ON DESKTOP: HOME DICE | BOARD | AWAY DICE) -->
+    <div class="table-layout">
+      <aside class="side-dice-panel side-dice-home" id="side-dice-home" aria-label="Dados del equipo HOME"></aside>
+      <main class="table-main">
       <!-- INTERACTIVE TUTORIAL COACH PANEL -->
       <aside id="tutorial-coach" class="tutorial-coach hidden" aria-live="polite">
         <div class="tut-top">
           <div class="tut-badge-row">
             <span class="tut-icon">🎓</span>
             <span class="tut-coach-label">ENTRENADOR</span>
-            <span class="tut-step-badge" id="tut-step-badge">Paso 1 / 12</span>
+            <span class="tut-step-badge" id="tut-step-badge">Paso 1 / 13</span>
+            <div class="tut-voice-controls" id="tut-voice-controls">
+              <button type="button" class="tut-voice-btn" id="btn-tut-voice-toggle" title="Activar o silenciar narración por voz">🔊 Voz: ON</button>
+              <button type="button" class="tut-voice-btn" id="btn-tut-voice-replay" title="Repetir narración de este paso">🔁 Repetir</button>
+              <button type="button" class="tut-voice-btn" id="btn-tut-voice-rate" title="Cambiar velocidad de la voz">1.0x</button>
+            </div>
           </div>
           <div class="tut-progress-track">
             <div class="tut-progress-fill" id="tut-progress-fill"></div>
@@ -178,10 +219,153 @@
         </div>
       </aside>
 
-      <!-- STADIUM BOARD -->
+      <!-- AUTHENTIC TABLETOP STADIUM BOARD -->
       <div class="board-shell">
-        <!-- Top Sideline Strip (Timeouts & Quick Ref) -->
-        <div class="sideline-top">
+        <!-- TOP BAND: STADIUM BLEACHERS + TWIN 2x9 LED SCOREBOARDS + REF/PEN ARCH -->
+        <div class="stadium-bleachers">
+          <div class="crowd-half crowd-home" aria-hidden="true"></div>
+          <div class="crowd-half crowd-away" aria-hidden="true"></div>
+          <div class="bleacher-wall" aria-hidden="true"></div>
+
+          <div class="bleacher-fixtures">
+            <!-- HOME 2x9 LED Scoreboard -->
+            <div class="led-fixture">
+              <div class="led-board led-home" aria-label="Marcador HOME">
+                <div class="led-digits" id="led-ones-home"></div>
+                <div class="led-digits" id="led-tens-home"></div>
+              </div>
+              <div class="led-posts" aria-hidden="true"><span></span><span></span></div>
+            </div>
+
+            <!-- CENTER TRAPEZOID REFEREE & PENALTY DICE PEDESTAL -->
+            <div class="ref-pedestal">
+              <div class="ref-crest" aria-hidden="true">
+                <svg viewBox="0 0 40 36" class="ref-crest-svg">
+                  <rect x="6" y="4" width="28" height="24" rx="4" fill="#e2e8f0" stroke="#0f172a" stroke-width="2" />
+                  <path d="M12 4 L28 4 L26 10 L14 10 Z" fill="#0f172a" />
+                  <circle cx="15.5" cy="17" r="2" fill="#0f172a" />
+                  <circle cx="24.5" cy="17" r="2" fill="#0f172a" />
+                  <path d="M14 23 Q20 26 26 23" fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round" />
+                  <path d="M12 28 L12 34 M17 28 L17 34 M23 28 L23 34 M28 28 L28 34" stroke="#0f172a" stroke-width="2.2" />
+                </svg>
+              </div>
+              <div class="ref-pedestal-dice">
+                <button type="button" class="pedestal-die" id="btn-pedestal-ref" title="Ver Dado de Árbitro en 3D">REF</button>
+                <button type="button" class="pedestal-die pen" id="btn-pedestal-pen" title="Ver Dado de Penalización en 3D">PEN</button>
+              </div>
+              <div class="ref-pedestal-label">REFEREE &amp; PENALTY DICE HERE</div>
+              <div class="bleacher-banner" id="yard-banner">YARDA 30</div>
+            </div>
+
+            <!-- AWAY 2x9 LED Scoreboard -->
+            <div class="led-fixture">
+              <div class="led-board led-away" aria-label="Marcador AWAY">
+                <div class="led-digits" id="led-ones-away"></div>
+                <div class="led-digits" id="led-tens-away"></div>
+              </div>
+              <div class="led-posts" aria-hidden="true"><span></span><span></span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MIDDLE BAND: TURF APRON + ACTUAL GRIDIRON FIELD -->
+        <div class="turf-apron">
+          <div class="field-wrapper" id="field-wrapper">
+            <div class="endzone endzone-home">
+              <span id="ez-home-label">HOME</span>
+            </div>
+
+            <div class="gridiron" id="gridiron">
+              <!-- Grass stripes + 1-yard hash ticks -->
+              <div class="yard-lines-layer" id="yard-lines-layer"></div>
+              <div class="midfield-logo">
+                <span>1<sup>st</sup> &amp; GOAL</span>
+              </div>
+              <!-- 4 horizontal down-track lanes -->
+              <div class="down-lanes">
+                <div class="down-lane" data-down="1"><span>1ST</span></div>
+                <div class="down-lane" data-down="2"><span>2ND</span></div>
+                <div class="down-lane" data-down="3"><span>3RD</span></div>
+                <div class="down-lane" data-down="4"><span>4TH</span></div>
+              </div>
+              <!-- Line of Scrimmage indicator -->
+              <div class="los-line" id="los-line"></div>
+              <!-- Red Plastic 1st Down Chain Marker -->
+              <div class="first-down-marker" id="first-down-marker">
+                <div class="marker-pole pole-start"></div>
+                <div class="marker-bar"></div>
+                <div class="marker-pole pole-end"></div>
+              </div>
+              <!-- Animated Football Token -->
+              <div class="ball-token" id="ball-token">
+                <svg viewBox="0 0 44 28" class="ball-svg">
+                  <defs>
+                    <radialGradient id="ballGrad" cx="35%" cy="32%" r="70%">
+                      <stop offset="0%" stop-color="#c85a27" />
+                      <stop offset="65%" stop-color="#7f2b0d" />
+                      <stop offset="100%" stop-color="#421405" />
+                    </radialGradient>
+                  </defs>
+                  <ellipse cx="22" cy="14" rx="19" ry="11" fill="url(#ballGrad)" stroke="#2c0c02" stroke-width="1.5" />
+                  <path d="M5,14 Q22,2 39,14" fill="none" stroke="#ffffff28" stroke-width="2" />
+                  <path d="M10,6 Q14,14 10,22" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" />
+                  <path d="M34,6 Q30,14 34,22" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" />
+                  <line x1="15" y1="13" x2="29" y2="13" stroke="#fff" stroke-width="1.8" stroke-linecap="round" />
+                  <line x1="18" y1="10.2" x2="18" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
+                  <line x1="22" y1="10.2" x2="22" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
+                  <line x1="26" y1="10.2" x2="26" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
+                </svg>
+              </div>
+              <!-- Floating Callout Overlay -->
+              <div class="field-callout hidden" id="field-callout">
+                <div class="callout-main" id="callout-main"></div>
+                <div class="callout-sub" id="callout-sub"></div>
+              </div>
+            </div>
+
+            <div class="endzone endzone-away">
+              <span id="ez-away-label">AWAY</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- BOTTOM BAND: SPECIAL TEAMS CARDS + TIMEOUT PANELS + OLIVE PLAY RESULTS TABLE -->
+        <div class="board-reference-deck">
+          <!-- Left Special Teams Card -->
+          <div class="st-ref-card st-ref-left" aria-label="Referencia Special Teams">
+            <div class="st-ref-title">SPECIAL TEAMS</div>
+            <div class="st-ref-rows">
+              <div class="st-ref-row">
+                <span class="st-lbl">KICKOFF</span>
+                <span class="st-pips">
+                  <i class="pip badge-red"></i><i class="pip badge-ivory"></i><i class="pip badge-brown"></i><i class="pip badge-blue"></i><i class="pip badge-white">P</i>
+                </span>
+              </div>
+              <div class="st-ref-row">
+                <span class="st-lbl">FIELD GOAL</span>
+                <span class="st-pips">
+                  <i class="pip badge-ivory"></i><i class="pip badge-brown"></i><i class="pip badge-yellow"></i><i class="pip badge-green"></i>
+                </span>
+              </div>
+              <div class="st-ref-row">
+                <span class="st-lbl">ONSIDE</span>
+                <span class="st-pips">
+                  <i class="pip badge-red"></i><i class="pip badge-brown"></i><i class="pip badge-white">P</i><i class="pip badge-white">R</i>
+                  <small>≥10+T</small>
+                </span>
+              </div>
+              <div class="st-ref-row">
+                <span class="st-lbl">PUNT / RET</span>
+                <span class="st-pips">
+                  <i class="pip badge-ivory"></i><i class="pip badge-brown"></i><i class="pip badge-yellow"></i><i class="pip badge-blue"></i><i class="pip badge-green"></i>
+                  <b>/</b>
+                  <i class="pip badge-green"></i><i class="pip badge-white">P</i>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Left TIMEOUTS Charcoal Panel -->
           <div class="timeout-board timeout-home">
             <span class="to-title">TIMEOUTS</span>
             <div class="to-pegs" id="to-pegs-home">
@@ -192,14 +376,41 @@
             </div>
           </div>
 
-          <div class="play-results-strip">
-            <span><strong>X</strong> Rota</span>
-            <span><strong>⚡</strong> Breakaway</span>
-            <span><strong class="txt-red">T</strong> Turnover?</span>
-            <span><strong class="txt-gold">🚩</strong> Falta?</span>
-            <span><strong class="txt-green">HM</strong> Últ. jugada</span>
+          <!-- Center Olive-Green PLAY RESULTS / PUNT Chart -->
+          <div class="play-ref-table" aria-label="Tabla de resultados del Dado de Jugada">
+            <div class="play-ref-head">
+              <span>DADO</span>
+              <span>PLAY RESULTS</span>
+              <span>PUNT (OPC. B)</span>
+            </div>
+            <div class="play-ref-row">
+              <span class="pr-ico pr-x">X</span>
+              <span>Jugada rota (0 yds / TB en KO)</span>
+              <span>Punt bloqueado</span>
+            </div>
+            <div class="play-ref-row">
+              <span class="pr-ico pr-bolt">⚡</span>
+              <span>Avanza y relanza todos</span>
+              <span>+ dado Rojo extra</span>
+            </div>
+            <div class="play-ref-row">
+              <span class="pr-ico pr-t">T</span>
+              <span>REF T = Turnover</span>
+              <span>REF T = recupera</span>
+            </div>
+            <div class="play-ref-row">
+              <span class="pr-ico pr-flag">P</span>
+              <span>REF O/D + PEN (falta)</span>
+              <span>Ajusta y repite</span>
+            </div>
+            <div class="play-ref-row">
+              <span class="pr-ico pr-hm">HM</span>
+              <span>Sin efecto (últ. jug. = TD)</span>
+              <span>Sin retorno</span>
+            </div>
           </div>
 
+          <!-- Right TIMEOUTS Charcoal Panel -->
           <div class="timeout-board timeout-away">
             <span class="to-title">TIMEOUTS</span>
             <div class="to-pegs" id="to-pegs-away">
@@ -209,79 +420,39 @@
               <span class="to-peg active" data-n="3">3</span>
             </div>
           </div>
-        </div>
 
-        <!-- ACTUAL GRIDIRON FIELD -->
-        <div class="field-wrapper" id="field-wrapper">
-          <div class="endzone endzone-home">
-            <span id="ez-home-label">HOME</span>
-          </div>
-
-          <div class="gridiron" id="gridiron">
-            <!-- Grass stripes generated cleanly via CSS -->
-            <div class="yard-lines-layer" id="yard-lines-layer"></div>
-            <div class="midfield-logo">
-              <span>1<sup>st</sup> &amp; GOAL</span>
+          <!-- Right Special Teams Card (mirrors real physical board) -->
+          <div class="st-ref-card st-ref-right" aria-hidden="true">
+            <div class="st-ref-title">SPECIAL TEAMS</div>
+            <div class="st-ref-rows">
+              <div class="st-ref-row">
+                <span class="st-lbl">KICKOFF</span>
+                <span class="st-pips">
+                  <i class="pip badge-red"></i><i class="pip badge-ivory"></i><i class="pip badge-brown"></i><i class="pip badge-blue"></i><i class="pip badge-white">P</i>
+                </span>
+              </div>
+              <div class="st-ref-row">
+                <span class="st-lbl">FIELD GOAL</span>
+                <span class="st-pips">
+                  <i class="pip badge-ivory"></i><i class="pip badge-brown"></i><i class="pip badge-yellow"></i><i class="pip badge-green"></i>
+                </span>
+              </div>
+              <div class="st-ref-row">
+                <span class="st-lbl">ONSIDE</span>
+                <span class="st-pips">
+                  <i class="pip badge-red"></i><i class="pip badge-brown"></i><i class="pip badge-white">P</i><i class="pip badge-white">R</i>
+                  <small>≥10+T</small>
+                </span>
+              </div>
+              <div class="st-ref-row">
+                <span class="st-lbl">PUNT / RET</span>
+                <span class="st-pips">
+                  <i class="pip badge-ivory"></i><i class="pip badge-brown"></i><i class="pip badge-yellow"></i><i class="pip badge-blue"></i><i class="pip badge-green"></i>
+                  <b>/</b>
+                  <i class="pip badge-green"></i><i class="pip badge-white">P</i>
+                </span>
+              </div>
             </div>
-            <!-- 4 horizontal down-track lanes -->
-            <div class="down-lanes">
-              <div class="down-lane" data-down="1"><span>1ST</span></div>
-              <div class="down-lane" data-down="2"><span>2ND</span></div>
-              <div class="down-lane" data-down="3"><span>3RD</span></div>
-              <div class="down-lane" data-down="4"><span>4TH</span></div>
-            </div>
-            <!-- Line of Scrimmage indicator -->
-            <div class="los-line" id="los-line"></div>
-            <!-- Red Plastic 1st Down Chain Marker -->
-            <div class="first-down-marker" id="first-down-marker">
-              <div class="marker-pole pole-start"></div>
-              <div class="marker-bar"></div>
-              <div class="marker-pole pole-end"></div>
-            </div>
-            <!-- Animated Football Token -->
-            <div class="ball-token" id="ball-token">
-              <svg viewBox="0 0 44 28" class="ball-svg">
-                <defs>
-                  <radialGradient id="ballGrad" cx="35%" cy="32%" r="70%">
-                    <stop offset="0%" stop-color="#c85a27" />
-                    <stop offset="65%" stop-color="#7f2b0d" />
-                    <stop offset="100%" stop-color="#421405" />
-                  </radialGradient>
-                </defs>
-                <ellipse cx="22" cy="14" rx="19" ry="11" fill="url(#ballGrad)" stroke="#2c0c02" stroke-width="1.5" />
-                <path d="M5,14 Q22,2 39,14" fill="none" stroke="#ffffff28" stroke-width="2" />
-                <path d="M10,6 Q14,14 10,22" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" />
-                <path d="M34,6 Q30,14 34,22" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" />
-                <line x1="15" y1="13" x2="29" y2="13" stroke="#fff" stroke-width="1.8" stroke-linecap="round" />
-                <line x1="18" y1="10.2" x2="18" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
-                <line x1="22" y1="10.2" x2="22" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
-                <line x1="26" y1="10.2" x2="26" y2="15.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
-              </svg>
-            </div>
-            <!-- Floating Callout Overlay -->
-            <div class="field-callout hidden" id="field-callout">
-              <div class="callout-main" id="callout-main"></div>
-              <div class="callout-sub" id="callout-sub"></div>
-            </div>
-          </div>
-
-          <div class="endzone endzone-away">
-            <span id="ez-away-label">AWAY</span>
-          </div>
-        </div>
-
-        <!-- Bottom Bleacher Crowd + Classic LED Peg Scoreboards -->
-        <div class="sideline-bottom">
-          <div class="led-board led-home">
-            <div class="led-digits" id="led-tens-home"></div>
-            <div class="led-sep">●</div>
-            <div class="led-digits" id="led-ones-home"></div>
-          </div>
-          <div class="bleacher-banner" id="yard-banner">YARDA 30</div>
-          <div class="led-board led-away">
-            <div class="led-digits" id="led-tens-away"></div>
-            <div class="led-sep">●</div>
-            <div class="led-digits" id="led-ones-away"></div>
           </div>
         </div>
       </div>
@@ -340,7 +511,9 @@
         </div>
         <div class="hand-carousel" id="hand-carousel"></div>
       </section>
-    </main>
+      </main>
+      <aside class="side-dice-panel side-dice-away" id="side-dice-away" aria-label="Dados del equipo AWAY"></aside>
+    </div>
   </section>
 
   <!-- ======================== PASS & PLAY PRIVACY SHIELD ======================== -->
@@ -444,18 +617,19 @@
           <h3>3. Resultados del Dado de Jugada (P)</h3>
           <ul>
             <li><strong>X:</strong> Jugada rota o pase incompleto (0 yardas). En Kickoff Return = Touchback en yarda 20.</li>
-            <li><strong>⚡ Breakaway:</strong> Avanzas y vuelves a lanzar los mismos dados (se ignoran otros iconos al relanzar). <em>Si es negativo, el ataque puede declararse caído.</em></li>
-            <li><strong>T (Posible Turnover):</strong> Se lanza el Árbitro. Si sale <strong>T</strong>, fumble/intercepción. Turnovers en endzone rival = Touchback en la 20.</li>
-            <li><strong>🚩 Bandera (Posible Penalización):</strong> Se lanzan Árbitro y Penalización. Si sale <strong>O</strong> o <strong>D</strong>, el equipo afectado decide <strong>Aceptar o Declinar</strong>. Si acepta: se ignoran las yardas, vuelven las cartas a las manos y se repite el down (o 1º down auto con <strong>5A</strong> defensivo). No quema carta de reloj aunque se decline.</li>
-            <li><strong>Hail / Mary:</strong> En jugadas normales no tienen efecto. En la última jugada de la mitad (1–2 cartas en mano y en/pasada tu yarda 35), <strong>HAIL + MARY</strong> = ¡Touchdown milagroso!</li>
+            <li><strong>⚡ Breakaway:</strong> Avanzas y vuelves a lanzar <strong>todos los dados</strong> (en retornos también incluye P), ignorando otros iconos al relanzar. <em>Si el total es negativo, el ataque puede declararse caído; si relanza, conserva las yardas negativas.</em></li>
+            <li><strong>T (Posible Turnover):</strong> Se lanza el Árbitro. Si sale <strong>T</strong>, fumble/intercepción (en carreras también se quema la carta de reloj). Turnovers en endzone rival = Touchback en la 20.</li>
+            <li><strong>🚩 Bandera (Posible Penalización):</strong> Se lanzan Árbitro y Penalización. Si sale <strong>O</strong> o <strong>D</strong>, el rival decide <strong>Aceptar o Declinar</strong>. La mitad de la distancia (redondeada arriba, máx. yarda 1) <strong>solo</strong> se aplica si la falta entraría en la endzone. Si acepta: se ignoran las yardas, vuelven las cartas a la mano y se repite el down (o 1º down auto con <strong>5A</strong> defensivo o si cruza el marcador). No quema carta de reloj aunque se decline.</li>
+            <li><strong>Hail / Mary:</strong> En jugadas normales no tienen efecto. En la última jugada de la mitad o prórroga (1–2 cartas en mano y en/pasada tu yarda 35), descartas las cartas restantes y tiras P+REF: <strong>HAIL + MARY</strong> = ¡Touchdown milagroso!</li>
           </ul>
         </div>
         <div class="rules-section">
-          <h3>4. Red Zone, Reloj, QB Sneak y Kneel</h3>
+          <h3>4. Red Zone, Reloj, Cambio de Posesión, QB Sneak y Kneel</h3>
           <ul>
+            <li><strong>Cambio de Posesión (p. 5):</strong> Cada jugador baraja su mano dentro del <strong>resto de su propio mazo</strong> y lo pasa al rival; los descartes se mantienen hasta acabar la mitad.</li>
             <li><strong>Restricción Red Zone:</strong> Las cartas marcadas con <strong style="color:#f87171">10</strong> (<code>SLANT</code>, <code>SHORT PASS</code>) no pueden jugarse a ≤10 yds del gol rival. Las marcadas con <strong style="color:#f87171">20</strong> (<code>MEDIUM PASS</code>, <code>BOMB</code>) no pueden jugarse a ≤20 yds. Si toda tu mano queda bloqueada, descartas 1–2 cartas y robas de nuevo.</li>
-            <li><strong>Reloj:</strong> Las 6 carreras (🔥) queman automáticamente <strong>1 carta extra</strong> del mazo atacante. Tras pase completado puedes quemar 1 carta voluntariamente.</li>
-            <li><strong>Tiempos muertos (3/mitad):</strong> Recuperar 1 carta del descarte o barajar la mano y robar 8 nuevas.</li>
+            <li><strong>Reloj:</strong> Las 6 carreras (🔥) queman automáticamente <strong>1 carta extra</strong> del mazo atacante. Tras cualquier pase completado (incl. 0 yds, sin X/sack/turnover) puedes quemar 1 carta voluntariamente. <strong>La Defensa puede pedir Tiempo Muerto inmediatamente para impedir la quema</strong> (incluso tras una carrera).</li>
+            <li><strong>Tiempos muertos (3/mitad):</strong> Cuando cualquiera pide Timeout, <strong>ambos jugadores</strong> pueden elegir entre recuperar 1 carta de su descarte, barajar su mano en el mazo y robar <strong>el mismo número de cartas</strong>, o mantener su mano.</li>
             <li><strong>QB Sneak:</strong> Solo a 1 yarda del 1º down. Tiras P: Hail/Mary/Breakaway = +1 yd y 1º down; X/T = frenado; 🚩 = penalización.</li>
             <li><strong>QB Kneel:</strong> Con el mazo vacío, puedes descartar 1 carta de mano, perder 1 yd y 1 down para consumir reloj.</li>
           </ul>
@@ -463,17 +637,29 @@
         <div class="rules-section">
           <h3>5. Equipos Especiales, Fake/Kick y Puntuación</h3>
           <ul>
-            <li><strong>Kickoff Return:</strong> R + I + M + A + P desde la línea de gol (X = Touchback Y20).</li>
-            <li><strong>Onside Kick:</strong> Desde tu yarda 30. R + M + P + REF (éxito si <strong>≥10 yds y sale T</strong>).</li>
+            <li><strong>Kickoff Return:</strong> R + I + M + A + P desde la línea de gol (X = Touchback Y20; T, 🚩 y ⚡ encadenado también aplican).</li>
+            <li><strong>Onside Kick:</strong> Desde tu yarda 30. R + M + P + REF (éxito si <strong>≥10 yds y sale T</strong>). Si falla, el balón avanza exactamente las yardas sacadas.</li>
             <li><strong>Carta Fake/Kick (antes de Punt/FG):</strong>
               <em>KICK/KICK</em> = patada normal;
               <em>KICK/FAKE</em> = +5 yds extra a la patada;
               <em>FAKE/KICK</em> = jugada normal <strong>SIN dado negro D</strong>;
               <em>FAKE/FAKE</em> = finta cazada (Turnover).</li>
-            <li><strong>Punt:</strong> Opción A (I+M+Y+A+V seguro) u Opción B (cambia I por P: X bloqueado, ⚡ +R extra, T+REF T recupera el pateador, Hail/Mary sin retorno). Retorno: V + P o Fair Catch.</li>
-            <li><strong>Field Goal:</strong> Quema 1 carta de ataque. La defensa intenta bloquear con P+REF (doble X = bloqueado). Si no, tiras <strong>I + M + Y + V</strong>; válido si llega o cruza la línea de gol (+3 pts).</li>
-            <li><strong>Touchdown (+6):</strong> Punto Extra (+1, P+REF, falla con doble X) o Conversión de 2 pts desde la yarda 2.</li>
+            <li><strong>Punt:</strong> Opción A (I+M+Y+A+V seguro) u Opción B (cambia <strong>cualquier dado de punt a elegir</strong> por P: X bloqueado, ⚡ +R extra, T+REF T recupera el pateador, 🚩 falta con 1º down si cruza marcador o 5A, Hail/Mary sin retorno). Retorno: V + P (con T, 🚩 y ⚡ encadenado) o Fair Catch.</li>
+            <li><strong>Field Goal:</strong> Sin límite máximo de distancia. Descarta 1 carta <strong>de la mano</strong>. La defensa intenta bloquear con P+REF (doble X = bloqueado). Si no, tiras <strong>I + M + Y + V</strong>; válido si llega o cruza la línea de gol (+3 pts).</li>
+            <li><strong>Touchdown (+6):</strong> Punto Extra (+1, P+REF, falla con doble X) o Conversión de 2 pts desde la yarda 2 (<em>si ocurre Turnover o Falta Ofensiva, falla con 0 pts</em>).</li>
             <li><strong>Safety (+2):</strong> Si placan al ataque en su propia endzone; el ataque despeja (Punt) desde su yarda 20.</li>
+            <li><strong>Prórroga (p. 10):</strong> Muerte súbita total: <strong>el primero que anote (TD, FG o Safety) gana al instante</strong> (sin PAT).</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h3>6. Equipos NFL y Reglas Opcionales (págs. 11 y 16)</h3>
+          <ul>
+            <li><strong>Equipos NFL (32):</strong> Cada equipo modifica únicamente los <strong>7 dados de equipo</strong> (R, I, M según <code>RUN</code>; Y, A, V según <code>PASS</code>; D según <code>DEF</code>). Los 3 dados de juego (P, REF, PEN) nunca cambian.</li>
+            <li><strong>Turnovers opcionales (p. 11):</strong> En T se tiran REF y PEN (en pases, T o 15 = intercepción). Al confirmarse un turnover se tiran R + D para ajustar el punto de recuperación.</li>
+            <li><strong>3 Breakaways = TD (p. 11):</strong> Si sacas 3 ⚡ consecutivos, es Touchdown inmediato.</li>
+            <li><strong>Squib Kick (p. 11):</strong> Patada corta desde la 30 con R+I+Y+A+V, sin retorno permitido.</li>
+            <li><strong>Advanced Broken Plays (p. 11):</strong> Si sale X en una carrera, los dados sí cuentan pero se aplica <strong>-3</strong> al total.</li>
+            <li><strong>Kickoffs y Punts con d20 (p. 16):</strong> Kickoff: 1–19 desde la Y10 (20 relanza; doble 20 = TD). Punt: 35 + d20 (1–10 Fair Catch auto; 11–20 retornable con d20 + P).</li>
           </ul>
         </div>
       </div>
@@ -491,7 +677,10 @@
       <div class="timeout-body">
         <p id="to-modal-desc">Elige una opción estratégica:</p>
         <button type="button" class="btn btn-gold btn-block" id="btn-to-refresh">
-          🔄 Barajar mano y robar 8 cartas nuevas
+          🔄 Barajar mano y robar el mismo nº de cartas
+        </button>
+        <button type="button" class="btn btn-outline btn-block hidden" id="btn-to-keep">
+          ✋ Mantener mi mano actual
         </button>
         <div class="to-recover-section">
           <h4>O recuperar 1 carta del descarte (+1 al reloj):</h4>
@@ -508,6 +697,13 @@
       <div class="modal-header">
         <h2>🎲 Visor de Dados 3D</h2>
         <button type="button" class="modal-close" data-close="dice-inspector-modal">✕</button>
+      </div>
+      <div class="di-team-bar">
+        <div class="di-team-select-wrap">
+          <label for="di-team-select" class="di-team-label">Set de dados:</label>
+          <select id="di-team-select" class="di-team-select"></select>
+        </div>
+        <div class="di-team-ratings" id="di-team-ratings"></div>
       </div>
       <div class="dice-sel-strip" id="dice-sel-strip"></div>
       <div class="dice-insp-body">
@@ -542,20 +738,314 @@
     </div>
   </div>
 
-  <!-- ======================== ONLINE COMING SOON MODAL ======================== -->
+  <!-- ======================== NFL TEAM SELECTOR MODAL ======================== -->
+  <div id="team-select-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="team-select-modal"></div>
+    <div class="modal-content modal-teams">
+      <div class="modal-header">
+        <div>
+          <h2>🏈 Selección de Equipos NFL</h2>
+          <span class="pb-subtitle" id="ts-subtitle">Elige los dados de expansión (7 dados de equipo: Defensa, Carrera y Pase). Los dados P, REF y PEN no cambian.</span>
+        </div>
+        <button type="button" class="modal-close" data-close="team-select-modal">✕</button>
+      </div>
+
+      <!-- MATCHUP SLOTS -->
+      <div class="ts-matchup-row">
+        <div class="ts-slot-card active" id="ts-slot-home" data-slot="home" role="button" tabindex="0"></div>
+        <div class="ts-vs-col">
+          <span class="ts-vs-badge">VS</span>
+        </div>
+        <div class="ts-slot-card" id="ts-slot-away" data-slot="away" role="button" tabindex="0"></div>
+      </div>
+
+      <!-- NPC RANDOM OPTION (1P mode only) -->
+      <div class="ts-npc-row hidden" id="ts-npc-row">
+        <label class="ts-npc-toggle">
+          <input type="checkbox" id="ts-random-npc" />
+          <span>🎲 Asignar equipo NFL <strong>aleatorio</strong> al Bot (NPC) al empezar</span>
+        </label>
+        <span class="ts-active-hint" id="ts-active-hint">Editando: <strong>HOME</strong></span>
+      </div>
+
+      <!-- FILTERS & SORT -->
+      <div class="ts-filters">
+        <div class="ts-conf-tabs" id="ts-conf-tabs">
+          <button type="button" class="ts-tab active" data-conf="ALL">Todos (32)</button>
+          <button type="button" class="ts-tab" data-conf="AFC">AFC (16)</button>
+          <button type="button" class="ts-tab" data-conf="NFC">NFC (16)</button>
+        </div>
+        <select id="ts-division-filter" class="ts-select" aria-label="Filtrar por división">
+          <option value="ALL">Todas las divisiones</option>
+        </select>
+        <select id="ts-sort" class="ts-select" aria-label="Ordenar equipos">
+          <option value="ovr">Ordenar: Global (OVR)</option>
+          <option value="def">Ordenar: Defensa (D)</option>
+          <option value="run">Ordenar: Carrera (RUN)</option>
+          <option value="pass">Ordenar: Pase (PASS)</option>
+          <option value="name">Ordenar: Nombre (A–Z)</option>
+        </select>
+        <input id="ts-search" class="ts-search" type="text" placeholder="Buscar equipo..." />
+      </div>
+
+      <!-- 32-TEAM GRID -->
+      <div class="ts-grid" id="ts-grid"></div>
+
+      <!-- FOOTER ACTIONS -->
+      <div class="ts-footer">
+        <div class="ts-footer-left">
+          <button type="button" class="btn btn-outline" id="btn-ts-use-default">
+            Usar Dados Default
+          </button>
+          <button type="button" class="btn btn-outline" id="btn-ts-optrules">
+            ⚙️ Opcionales (<span id="ts-opt-count">0</span>)
+          </button>
+        </div>
+        <button type="button" class="btn btn-primary btn-lg" id="btn-ts-confirm">
+          🚀 COMENZAR PARTIDO
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== OPTIONAL RULES MODAL ======================== -->
+  <div id="opt-rules-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="opt-rules-modal"></div>
+    <div class="modal-content modal-optrules">
+      <div class="modal-header">
+        <div>
+          <h2>⚙️ Reglas Opcionales Oficiales</h2>
+          <span class="pb-subtitle">Reglamento R&amp;R Games (páginas 11 y 16) — Se guardan automáticamente</span>
+        </div>
+        <button type="button" class="modal-close" data-close="opt-rules-modal">✕</button>
+      </div>
+      <div class="optrules-body">
+        <label class="opt-rule-card">
+          <div class="opt-rule-info">
+            <strong>Turnovers Opcionales (p. 11)</strong>
+            <span>En cada alerta <code>T</code> se lanzan <code>REF</code> y <code>PEN</code>. En jugadas de pase, intercepción si sale <code>T</code> o <code>15</code>. Además, al confirmarse un turnover se lanzan <code>R + D</code> para desplazar el punto de recuperación.</span>
+          </div>
+          <input type="checkbox" class="opt-switch" id="opt-turnovers" />
+        </label>
+
+        <label class="opt-rule-card">
+          <div class="opt-rule-info">
+            <strong>3 Breakaways = Touchdown (p. 11)</strong>
+            <span>Si encadenas <strong>3 rayos ⚡ consecutivos</strong> en la misma jugada o retorno, el jugador se escapa solo para un Touchdown inmediato.</span>
+          </div>
+          <input type="checkbox" class="opt-switch" id="opt-breakaway-td" />
+        </label>
+
+        <label class="opt-rule-card">
+          <div class="opt-rule-info">
+            <strong>Squib Kick (p. 11)</strong>
+            <span>Habilita la patada corta desde tu yarda 30 (<code>R + I + Y + A + V</code>) para evitar retornos peligrosos.</span>
+          </div>
+          <input type="checkbox" class="opt-switch" id="opt-squib-kick" />
+        </label>
+
+        <label class="opt-rule-card">
+          <div class="opt-rule-info">
+            <strong>Advanced Broken Plays (p. 11)</strong>
+            <span>Si sale <code>X</code> en una jugada de <strong>carrera</strong>, los dados de yardas NO se anulan a 0: cuentan, pero la <code>X</code> resta <strong>-3</strong> al total.</span>
+          </div>
+          <input type="checkbox" class="opt-switch" id="opt-adv-broken" />
+        </label>
+
+        <label class="opt-rule-card">
+          <div class="opt-rule-info">
+            <strong>Kickoffs y Punts con d20 (p. 16)</strong>
+            <span>Sustituye los dados básicos de equipos especiales por <code>1d20</code>. Kickoff: 1–19 desde la Y10 (20 relanza; 20+20 = TD). Punt: 35 + d20 (1–10 Fair Catch auto; 11–20 retornable con <code>d20 + P</code>).</span>
+          </div>
+          <input type="checkbox" class="opt-switch" id="opt-d20-st" />
+        </label>
+
+        <div class="optrules-footer">
+          <button type="button" class="btn btn-sm btn-outline" id="btn-optrules-reset">Desactivar todas (Estándar)</button>
+          <button type="button" class="btn btn-primary" data-close="opt-rules-modal">Guardar y cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== TRYHARD DICE COMPARATOR MODAL ======================== -->
+  <div id="dice-compare-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="dice-compare-modal"></div>
+    <div class="modal-content modal-compare">
+      <div class="modal-header">
+        <div>
+          <h2>📊 Comparador de Dados (32 NFL + Base)</h2>
+          <span class="pb-subtitle">Analiza las 6 caras exactas, media, diferencia vs Default, rango y volatilidad (σ). Toca cualquier fila para abrirlo en 3D.</span>
+        </div>
+        <button type="button" class="modal-close" data-close="dice-compare-modal">✕</button>
+      </div>
+      <div class="cmp-die-tabs" id="cmp-die-tabs"></div>
+      <div class="ts-filters cmp-filters">
+        <div class="ts-conf-tabs" id="cmp-conf-tabs">
+          <button type="button" class="ts-tab active" data-conf="ALL">Todos (32)</button>
+          <button type="button" class="ts-tab" data-conf="AFC">AFC</button>
+          <button type="button" class="ts-tab" data-conf="NFC">NFC</button>
+        </div>
+        <select id="cmp-division-filter" class="ts-select" aria-label="Filtrar por división">
+          <option value="ALL">Todas las divisiones</option>
+        </select>
+        <select id="cmp-sort" class="ts-select" aria-label="Ordenar comparador">
+          <option value="best">Ordenar: Mejor media</option>
+          <option value="worst">Ordenar: Peor media</option>
+          <option value="max">Ordenar: Máximo</option>
+          <option value="min">Ordenar: Mínimo</option>
+          <option value="std">Ordenar: Volatilidad (σ)</option>
+          <option value="ovr">Ordenar: Global (OVR)</option>
+          <option value="name">Ordenar: Nombre (A–Z)</option>
+        </select>
+        <input id="cmp-search" class="ts-search" type="text" placeholder="Buscar equipo..." />
+      </div>
+      <div class="cmp-table-wrap">
+        <table class="cmp-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Equipo</th>
+              <th id="cmp-rating-col">Nota</th>
+              <th>6 Caras exactas</th>
+              <th>Media</th>
+              <th>Δ Base</th>
+              <th>Rango</th>
+              <th>σ</th>
+            </tr>
+          </thead>
+          <tbody id="cmp-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== ONLINE MULTIPLAYER HUB MODAL ======================== -->
   <div id="online-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close="online-modal"></div>
-    <div class="modal-content modal-sm">
+    <div class="modal-content modal-online">
       <div class="modal-header">
-        <h2>🌐 Multijugador Online</h2>
+        <div>
+          <h2>🌐 Multijugador Online · Modo TV</h2>
+          <span class="pb-subtitle">Salas públicas o privadas con contraseña · 2 jugadores en móvil/PC + espectadores en pantalla grande</span>
+        </div>
         <button type="button" class="modal-close" data-close="online-modal">✕</button>
       </div>
-      <div class="online-body">
-        <div class="online-icon">🚧</div>
-        <h3>Próximamente</h3>
-        <p>Este tercer modo se implementará en la siguiente fase para que puedas jugar partidas privadas o públicas en tiempo real desde cualquier dispositivo.</p>
-        <p>Por ahora, disfruta del modo <strong>1 Jugador vs Bot</strong> (Fácil, Medio y Difícil) o <strong>1 Dispositivo (2 Jugadores)</strong>.</p>
-        <button type="button" class="btn btn-primary btn-block" data-close="online-modal">Entendido</button>
+
+      <div id="onl-error-msg" class="onl-error hidden" role="alert"></div>
+
+      <!-- VIEW 1: HUB / PUBLIC ROOMS / JOIN BY CODE -->
+      <div id="onl-view-hub" class="onl-view">
+        <div class="onl-top-profile">
+          <label for="onl-nick-input" class="onl-lbl">Tu nombre visible</label>
+          <input id="onl-nick-input" class="text-input onl-nick" type="text" maxlength="14" placeholder="TU NOMBRE" />
+        </div>
+
+        <div class="onl-join-box">
+          <div class="onl-section-title">Unirse con código</div>
+          <div class="onl-join-row">
+            <input id="onl-join-code" class="text-input onl-code-input" type="text" maxlength="6" placeholder="CÓDIGO" />
+            <input id="onl-join-pass" class="text-input onl-pass-input" type="password" maxlength="24" placeholder="Contraseña (si tiene)" />
+            <select id="onl-join-role" class="ts-select onl-role-select" aria-label="Rol al entrar">
+              <option value="auto">Auto (Jugador o TV)</option>
+              <option value="home">Jugar como HOME</option>
+              <option value="away">Jugar como AWAY</option>
+              <option value="spectator">📺 Espectador (Modo TV)</option>
+            </select>
+            <button type="button" class="btn btn-blue" id="btn-onl-join-code">Unirse</button>
+          </div>
+        </div>
+
+        <div class="onl-rooms-header">
+          <span class="onl-section-title">Salas Públicas Activas</span>
+          <div class="onl-rooms-actions">
+            <button type="button" class="btn btn-sm btn-outline" id="btn-onl-refresh-rooms">↻ Actualizar</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-onl-goto-create">＋ Crear Sala</button>
+          </div>
+        </div>
+        <div id="onl-rooms-list" class="onl-rooms-list"></div>
+      </div>
+
+      <!-- VIEW 2: CREATE ROOM FORM -->
+      <div id="onl-view-create" class="onl-view hidden">
+        <div class="onl-form-grid">
+          <div class="opt-group">
+            <label class="opt-label" for="onl-create-name">Nombre de la sala</label>
+            <input id="onl-create-name" class="text-input" type="text" maxlength="36" value="Noche de NFL" placeholder="Ej. Salón de Casa" />
+          </div>
+          <div class="opt-group">
+            <span class="opt-label">Visibilidad</span>
+            <div class="segmented" id="onl-create-visibility">
+              <button type="button" class="seg-btn active" data-value="public">Pública</button>
+              <button type="button" class="seg-btn" data-value="private">Privada</button>
+            </div>
+          </div>
+          <div class="opt-group">
+            <label class="opt-label" for="onl-create-pass">Contraseña (opcional)</label>
+            <input id="onl-create-pass" class="text-input" type="password" maxlength="24" placeholder="Vacío = sin contraseña" />
+          </div>
+          <div class="opt-group">
+            <label class="opt-label" for="onl-create-role">¿Cómo quieres entrar?</label>
+            <select id="onl-create-role" class="ts-select">
+              <option value="home">Jugar como HOME (Local)</option>
+              <option value="away">Jugar como AWAY (Visitante)</option>
+              <option value="spectator">📺 Host en Modo TV (Solo Espectador)</option>
+            </select>
+          </div>
+          <div class="opt-group onl-span-2">
+            <span class="opt-label">Tipo de equipos / dados</span>
+            <div class="segmented" id="onl-create-teams">
+              <button type="button" class="seg-btn active" data-value="nfl">Equipos NFL (32)</button>
+              <button type="button" class="seg-btn" data-value="default">Dados Default (Base)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="onl-rules-box">
+          <div class="onl-section-title">Reglas opcionales de la sala</div>
+          <div class="onl-opt-grid">
+            <label class="onl-chk"><input type="checkbox" id="onl-opt-turnovers" /> Turnovers opc. (p. 11)</label>
+            <label class="onl-chk"><input type="checkbox" id="onl-opt-breakaway-td" /> 3 Breakaways = TD (p. 11)</label>
+            <label class="onl-chk"><input type="checkbox" id="onl-opt-squib-kick" /> Squib Kick (p. 11)</label>
+            <label class="onl-chk"><input type="checkbox" id="onl-opt-adv-broken" /> X en carrera = -3 (p. 11)</label>
+            <label class="onl-chk"><input type="checkbox" id="onl-opt-d20-st" /> Kickoffs/Punts d20 (p. 16)</label>
+          </div>
+        </div>
+
+        <div class="onl-footer">
+          <button type="button" class="btn btn-outline" id="btn-onl-back-hub">← Volver</button>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-onl-create-submit">🚀 Crear Sala</button>
+        </div>
+      </div>
+
+      <!-- VIEW 3: WAITING ROOM LOBBY -->
+      <div id="onl-view-room" class="onl-view hidden">
+        <div class="onl-room-banner">
+          <div>
+            <span class="onl-lbl">Código de sala</span>
+            <div class="onl-code-big" id="onl-room-code-big">------</div>
+          </div>
+          <div class="onl-banner-meta">
+            <div class="onl-badges" id="onl-room-badges"></div>
+            <div class="onl-presence" id="onl-room-presence">👁 0 espectadores</div>
+            <button type="button" class="btn btn-sm btn-gold" id="btn-onl-room-copy">🔗 Copiar enlace (móvil / TV)</button>
+          </div>
+        </div>
+
+        <div class="onl-seats-grid">
+          <div class="onl-seat-card" id="onl-seat-home"></div>
+          <div class="onl-seat-card" id="onl-seat-away"></div>
+        </div>
+
+        <div class="onl-room-settings" id="onl-room-settings"></div>
+
+        <div class="onl-footer">
+          <div class="onl-footer-left">
+            <button type="button" class="btn btn-outline" id="btn-onl-room-leave">Salir de sala</button>
+            <button type="button" class="btn btn-outline" id="btn-onl-become-spec">📺 Modo TV (Espectador)</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-onl-room-start" disabled>🏈 INICIAR PARTIDO</button>
+        </div>
       </div>
     </div>
   </div>
@@ -590,10 +1080,13 @@
   </div>
 
   <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/teams.js"></script>
   <script src="js/sound.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/engine.js"></script>
+  <script src="js/online.js"></script>
   <script src="js/tutorial.js"></script>
   <script src="js/ui.js"></script>
 </body>

@@ -11,11 +11,19 @@
     DEFENSE_MAP,
     MATCHUP_MATRIX,
     PLAYBOOK,
+    TEAM_DICE_IDS,
+    DEFAULT_TEAM,
+    NFL_TEAMS,
+    NFL_DIVISIONS,
+    getTeamById,
+    getRandomNflTeam,
+    getTeamDieFaces,
   } = window.GAME_DATA;
 
   const E = window.GameEngine;
   const AI = window.BotAI;
   const S = window.SoundEngine;
+  const ONL = window.OnlineManager;
 
   let state = null;
   let lastConfig = null;
@@ -50,6 +58,7 @@
     [90, 0],    // 5: bottom
   ];
   let inspectorDieId = 'R';
+  let inspectorTeamId = 'DEFAULT';
   let inspectorFaceIdx = 0;
   let cubeRotX = -20;
   let cubeRotY = 30;
@@ -59,10 +68,70 @@
   let cubeAutoSpin = false;
   let cubeSpinRaf = null;
 
+  // Optional Rules (persisted in localStorage)
+  const OPT_RULES_KEY = 'fg_opt_rules_v1';
+  const DEFAULT_OPT_RULES = {
+    turnovers: false,
+    breakawayTD: false,
+    squibKick: false,
+    advancedBrokenPlays: false,
+    d20SpecialTeams: false,
+  };
+  let optRules = loadOptRules();
+  let timeoutModalMode = 'call'; // 'call' | 'respond' | 'stop_run_burn' | 'stop_pass_burn'
+
+  function loadOptRules() {
+    try {
+      const raw = localStorage.getItem(OPT_RULES_KEY);
+      if (raw) return { ...DEFAULT_OPT_RULES, ...JSON.parse(raw) };
+    } catch (_) {}
+    return { ...DEFAULT_OPT_RULES };
+  }
+  function saveOptRules() {
+    try {
+      localStorage.setItem(OPT_RULES_KEY, JSON.stringify(optRules));
+    } catch (_) {}
+    updateOptRulesBadges();
+  }
+  function countActiveOptRules() {
+    return Object.values(optRules).filter(Boolean).length;
+  }
+  function updateOptRulesBadges() {
+    const n = countActiveOptRules();
+    const mEl = $('menu-opt-count');
+    const tEl = $('ts-opt-count');
+    if (mEl) mEl.textContent = String(n);
+    if (tEl) tEl.textContent = String(n);
+  }
+
+  // Tryhard Dice Comparator state
+  let cmpState = {
+    dieId: 'G',
+    confFilter: 'ALL',
+    divFilter: 'ALL',
+    sortBy: 'best',
+    search: '',
+  };
+
+  // NFL Team Selection Modal state
+  let tsState = {
+    mode: '1p',
+    difficulty: 'medium',
+    humanTeam: 'home',
+    homeTeamId: 'KC',
+    awayTeamId: 'PHI',
+    randomNpc: false,
+    activeSlot: 'home',
+    confFilter: 'ALL',
+    divFilter: 'ALL',
+    sortBy: 'ovr',
+    search: '',
+  };
+
   // Shortcut DOM getter
   const $ = id => document.getElementById(id);
 
-  // ---- Init Static Board Elements ----
+  // ---- Init Static Board Elements (Authentic Tabletop Yard Lines & Hash Marks) ----
   function buildYardLines() {
     const layer = $('yard-lines-layer');
     layer.innerHTML = '';
@@ -73,7 +142,8 @@
       layer.appendChild(line);
 
       if (y % 10 === 0) {
-        const label = y <= 50 ? y : 100 - y;
+        const num = y <= 50 ? y : 100 - y;
+        const label = y < 50 ? `◄${num}` : y > 50 ? `${num}►` : '50';
         const numTop = document.createElement('div');
         numTop.className = 'yard-num top';
         numTop.style.left = `${y}%`;
@@ -86,16 +156,15 @@
         layer.appendChild(numBot);
       }
     }
+    // 1-yard hash ticks along top sideline, CENTER midline, and bottom sideline (like real board)
     for (let y = 1; y < 100; y++) {
       if (y % 5 === 0) continue;
-      const h1 = document.createElement('div');
-      h1.className = 'yard-hash';
-      h1.style.left = `${y}%`;
-      const h2 = document.createElement('div');
-      h2.className = 'yard-hash low';
-      h2.style.left = `${y}%`;
-      layer.appendChild(h1);
-      layer.appendChild(h2);
+      ['top', 'mid', 'bot'].forEach(pos => {
+        const h = document.createElement('div');
+        h.className = `yard-hash ${pos}`;
+        h.style.left = `${y}%`;
+        layer.appendChild(h);
+      });
     }
   }
 
@@ -171,6 +240,12 @@
   }
 
   function renderDieCube(dieId, value = null, isPreview = false, isRolling = false) {
+    if (dieId === 'D20') {
+      const cls = ['die-cube', 'die-d20'];
+      if (isPreview) cls.push('preview');
+      if (isRolling) cls.push('rolling');
+      return `<div class="${cls.join(' ')}" title="Dado d20">${isPreview ? '<span class="die-face-text-sm">d20</span>' : `<span>${value}</span>`}</div>`;
+    }
     const def = DICE_DEFS[dieId];
     const cls = ['die-cube', def.cssClass];
     if (isPreview) cls.push('preview');
@@ -257,17 +332,156 @@
     return card;
   }
 
+  function applyTeamThemes(curState) {
+    const screen = $('game-screen');
+    if (!curState || !curState.teamProfiles) {
+      screen.style.removeProperty('--home-primary');
+      screen.style.removeProperty('--home-secondary');
+      screen.style.removeProperty('--home-text');
+      screen.style.removeProperty('--home-hud-text');
+      screen.style.removeProperty('--away-primary');
+      screen.style.removeProperty('--away-secondary');
+      screen.style.removeProperty('--away-text');
+      screen.style.removeProperty('--away-hud-text');
+      return;
+    }
+    const hp = curState.teamProfiles.home;
+    const ap = curState.teamProfiles.away;
+
+    if (hp.id === 'DEFAULT') {
+      screen.style.setProperty('--home-primary', '#1565c0');
+      screen.style.setProperty('--home-secondary', '#10509c');
+      screen.style.setProperty('--home-text', '#ffffff');
+      screen.style.setProperty('--home-hud-text', '#7cc0ff');
+    } else {
+      screen.style.setProperty('--home-primary', hp.colors.primary);
+      screen.style.setProperty('--home-secondary', hp.colors.secondary);
+      screen.style.setProperty('--home-text', hp.colors.text || '#ffffff');
+      screen.style.setProperty('--home-hud-text', lightenHex(hp.colors.primary, 0.45));
+    }
+
+    if (ap.id === 'DEFAULT') {
+      screen.style.setProperty('--away-primary', '#e6b119');
+      screen.style.setProperty('--away-secondary', '#b88708');
+      screen.style.setProperty('--away-text', '#1c1917');
+      screen.style.setProperty('--away-hud-text', '#fdd835');
+    } else {
+      screen.style.setProperty('--away-primary', ap.colors.primary);
+      screen.style.setProperty('--away-secondary', ap.colors.secondary);
+      screen.style.setProperty('--away-text', ap.colors.text || '#ffffff');
+      screen.style.setProperty('--away-hud-text', lightenHex(ap.colors.primary, 0.45));
+    }
+
+    $('hud-home-box').title = `${hp.city} ${hp.name} — OVR ${hp.ratings.ovr} (DEF ${hp.ratings.def} / RUN ${hp.ratings.run} / PASS ${hp.ratings.pass})`;
+    $('hud-away-box').title = `${ap.city} ${ap.name} — OVR ${ap.ratings.ovr} (DEF ${ap.ratings.def} / RUN ${ap.ratings.run} / PASS ${ap.ratings.pass})`;
+  }
+
+  function lightenHex(hex, factor = 0.4) {
+    const clean = (hex || '#ffffff').replace('#', '');
+    if (clean.length !== 6) return '#ffffff';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    const nr = Math.round(r + (255 - r) * factor);
+    const ng = Math.round(g + (255 - g) * factor);
+    const nb = Math.round(b + (255 - b) * factor);
+    return `rgb(${nr}, ${ng}, ${nb})`;
+  }
+
+  // ---- Online Broadcast & State Sync Helpers ----
+  let onlinePickSlot = null; // 'home' | 'away' when picking NFL team for an online room
+  let pendingOnlineCodeForJoin = null;
+
+  function syncOnlineAfterAction() {
+    if (!state || state.mode !== 'online' || !ONL || !ONL.isActive()) return;
+    if (ONL.getRole() === 'spectator') return;
+    ONL.pushState(state);
+  }
+
+  function updateOnlineBroadcastBar() {
+    const bar = $('tv-broadcast-bar');
+    const screen = $('game-screen');
+    const isOnline = !!(state && state.mode === 'online' && ONL && ONL.isActive());
+    const isSpec = isOnline && ONL.getRole() === 'spectator';
+
+    bar.classList.toggle('hidden', !isOnline);
+    screen.classList.toggle('tv-spectator-mode', isSpec);
+    if (!isOnline) return;
+
+    const room = ONL.getRoom();
+    const pres = ONL.getPresence();
+    const role = ONL.getRole();
+    const roleEl = $('onl-hud-role');
+    if (role === 'spectator') {
+      roleEl.textContent = '📺 MODO TV (ESPECTADOR)';
+      roleEl.className = 'tvb-role-pill role-tv';
+    } else {
+      roleEl.textContent = `🌐 ${role === 'home' ? 'HOME' : 'AWAY'} · ${state.teamNames[role]}`;
+      roleEl.className = `tvb-role-pill role-${role}`;
+    }
+    $('onl-hud-code').textContent = room ? room.code : '------';
+    const specCount = pres.spectators || 0;
+    $('onl-hud-viewers').textContent = `👁 ${specCount} ${specCount === 1 ? 'espectador' : 'espectadores'}`;
+  }
+
+  function getOnlineWaitLabel() {
+    if (!state || state.mode !== 'online') return '';
+    const acting = ONL.getOnlineActingTeam(state);
+    if (acting === 'home' || acting === 'away') {
+      return `${state.teamNames[acting]} (${acting.toUpperCase()})`;
+    }
+    return 'los jugadores';
+  }
+
+  function describeOnlinePhaseForTV() {
+    if (!state) return 'Esperando...';
+    const p = state.phase;
+    const offName = state.teamNames[state.offenseTeam];
+    const defName = state.teamNames[E.oppOf(state.offenseTeam)];
+    const map = {
+      COIN_TOSS: '🪙 Sorteo inicial (RFL Coin)',
+      KICKOFF_CHOICE: `🦵 ${state.teamNames[state.kickingTeam]} prepara el Kickoff`,
+      KICKOFF_RETURN_CHOICE: `🏃 ${state.teamNames[state.receivingTeam]} decide si retorna`,
+      PLAY_SELECT_OFF: `🃏 ${offName} eligiendo jugada de ataque...`,
+      PLAY_SELECT_DEF: `🛡️ ${defName} eligiendo defensa...`,
+      READY_TO_ROLL: state.breakawayActive ? `⚡ ¡BREAKAWAY! ${offName} relanza dados` : `🎲 Jugada revelada — ¡Dados listos!`,
+      BREAKAWAY_PROMPT: `⚡ ${offName} decide sobre el Breakaway`,
+      PENALTY_ROLL: '🚩 Posible penalización — Árbitro en camino',
+      PENALTY_DECISION: `🚩 Decisión de penalización`,
+      CHALLENGE_ROLL: '⚠️ Posible Turnover — Lanza el Árbitro',
+      FOURTH_DOWN_CHOICE: `4º Down — ${offName} evalúa opciones`,
+      FAKE_KICK_OFF: `🎭 ${offName} elige Kick o Fake en secreto`,
+      FAKE_KICK_DEF: `🎭 ${defName} lee Kick o Fake en secreto`,
+      PUNT_OPTION: `🦶 ${offName} prepara el Punt`,
+      PUNT_RETURN_CHOICE: `🏃 ${state.teamNames[state.receivingTeam]} recibe el Punt`,
+      PASS_CLOCK_BURN: `⏱️ ${offName} gestiona el reloj`,
+      DEF_PASS_BURN_PROMPT: `⏱️ ${defName} decide si pide Tiempo Muerto`,
+      TIMEOUT_RESPONSE: `⏱️ Tiempo Muerto en curso`,
+      PAT_CHOICE: `🎯 ${offName} elige Punto Extra (+1) o 2 Pts`,
+      POST_SPECIAL_READY: '▶️ Listos para la siguiente jugada',
+      HALFTIME: '🔔 Descanso',
+      OVERTIME: '🔥 ¡PRÓRROGA — Muerte Súbita!',
+      GAME_OVER: '🏆 ¡Final del partido!',
+    };
+    return map[p] || 'Partido en curso';
+  }
+
   // ---- Render Main Game View ----
   function render() {
     if (!state) return;
 
+    applyTeamThemes(state);
+    updateOnlineBroadcastBar();
+
     // HUD
-    $('hud-home-name').textContent = state.teamNames.home;
-    $('hud-away-name').textContent = state.teamNames.away;
+    const hp = state.teamProfiles ? state.teamProfiles.home : DEFAULT_TEAM;
+    const ap = state.teamProfiles ? state.teamProfiles.away : DEFAULT_TEAM;
+    $('hud-home-name').textContent = hp.id !== 'DEFAULT' ? `${hp.abbr} · ${state.teamNames.home}` : state.teamNames.home;
+    $('hud-away-name').textContent = ap.id !== 'DEFAULT' ? `${state.teamNames.away} · ${ap.abbr}` : state.teamNames.away;
     $('hud-home-score').textContent = state.scores.home;
     $('hud-away-score').textContent = state.scores.away;
-    $('ez-home-label').textContent = state.teamNames.home;
-    $('ez-away-label').textContent = state.teamNames.away;
+    $('ez-home-label').textContent = hp.id !== 'DEFAULT' ? hp.name.toUpperCase() : state.teamNames.home;
+    $('ez-away-label').textContent = ap.id !== 'DEFAULT' ? ap.name.toUpperCase() : state.teamNames.away;
 
     $('poss-home').classList.toggle('active', state.offenseTeam === 'home');
     $('poss-away').classList.toggle('active', state.offenseTeam === 'away');
@@ -287,6 +501,9 @@
     updateTimeoutPegs('home', state.teams.home.timeouts);
     updateTimeoutPegs('away', state.teams.away.timeouts);
     $('yard-banner').textContent = E.formatYardLine(state.ballPos, state);
+
+    // Desktop lateral Team Dice Reference Sidebars (HOME left | AWAY right)
+    renderSideDicePanels();
 
     // Down lanes highlight
     document.querySelectorAll('.down-lane').forEach(el => {
@@ -362,6 +579,106 @@
     maybeTriggerBot();
   }
 
+  // ---- Desktop Lateral Team Dice Reference Sidebars ----
+  function renderSideDicePanels() {
+    if (!state) return;
+    const isRollRelevant = ['READY_TO_ROLL', 'BREAKAWAY_PROMPT', 'PENALTY_ROLL', 'CHALLENGE_ROLL', 'PENALTY_DECISION', 'PASS_CLOCK_BURN', 'DEF_PASS_BURN_PROMPT', 'POST_SPECIAL_READY'].includes(state.phase);
+    const pool = (isRollRelevant && Array.isArray(state.pendingDicePool)) ? state.pendingDicePool : [];
+
+    ['home', 'away'].forEach(side => {
+      const panel = $(`side-dice-${side}`);
+      if (!panel) return;
+      const profile = state.teamProfiles ? state.teamProfiles[side] : DEFAULT_TEAM;
+      const isOff = state.offenseTeam === side;
+      const isDefTeam = profile.id === 'DEFAULT';
+      const displayName = !isDefTeam ? profile.name : state.teamNames[side];
+
+      panel.classList.toggle('is-offense', isOff);
+      panel.classList.toggle('is-defense', !isOff);
+
+      const activeDice = new Set();
+      if (isOff) {
+        pool.forEach(d => { if (DICE_DEFS[d] && DICE_DEFS[d].kind === 'yardage') activeDice.add(d); });
+      } else if (pool.includes('D')) {
+        activeDice.add('D');
+      }
+
+      const groups = [
+        { label: 'CARRERA', ids: ['R', 'Iv', 'Br'] },
+        { label: 'PASE',    ids: ['Y', 'Bl', 'G'] },
+        { label: 'DEFENSA', ids: ['D'] },
+      ];
+
+      const groupsHtml = groups.map(grp => {
+        const rowsHtml = grp.ids.map(dieId => {
+          const def = DICE_DEFS[dieId];
+          const faces = getTeamDieFaces(profile.id, dieId);
+          const baseFaces = DEFAULT_TEAM.dice[dieId];
+          const avg = faces.reduce((a, b) => a + b, 0) / faces.length;
+          const isD = dieId === 'D';
+          const isActive = activeDice.has(dieId);
+
+          const facesHtml = faces.map((v, i) => {
+            let deltaCls = '';
+            if (!isDefTeam) {
+              const diff = v - baseFaces[i];
+              if (isD ? diff < 0 : diff > 0) deltaCls = ' face-up';
+              else if (isD ? diff > 0 : diff < 0) deltaCls = ' face-down';
+            }
+            return `<span class="sdp-face${deltaCls}">${v}</span>`;
+          }).join('');
+
+          const avgStr = (isD && avg > 0 ? '+' : '') + avg.toFixed(1);
+          return `
+            <button type="button" class="sdp-die-row${isActive ? ' sdp-die-active' : ''}" data-die="${dieId}" data-team="${profile.id}" title="Ver ${def.name} en 3D">
+              <div class="sdp-die-meta">
+                <span class="sdp-die-badge ${def.badgeClass}">${def.short}</span>
+                <span class="sdp-die-name">${def.name.replace(' (Negro)', '')}</span>
+                <span class="sdp-avg">Ø ${avgStr}</span>
+              </div>
+              <div class="sdp-faces">${facesHtml}</div>
+            </button>
+          `;
+        }).join('');
+        return `<div class="sdp-group"><div class="sdp-group-label">${grp.label}</div>${rowsHtml}</div>`;
+      }).join('');
+
+      const dieAvg = id => {
+        const f = getTeamDieFaces(profile.id, id);
+        return f.reduce((a, b) => a + b, 0) / f.length;
+      };
+      const fgAvg = (dieAvg('Iv') + dieAvg('Br') + dieAvg('Y') + dieAvg('G')).toFixed(1);
+      const koAvg = (dieAvg('R') + dieAvg('Iv') + dieAvg('Br') + dieAvg('Bl')).toFixed(1);
+
+      panel.innerHTML = `
+        <div class="sdp-head">
+          <div class="sdp-title-row">
+            <span class="sdp-abbr">${profile.abbr}</span>
+            <strong class="sdp-team-name">${displayName}</strong>
+            <span class="sdp-ovr">OVR ${profile.ratings.ovr}</span>
+          </div>
+          <div class="sdp-role-row">
+            <span class="sdp-role-pill ${isOff ? 'role-off' : 'role-def'}">${isOff ? '🏈 ATAQUE' : '🛡️ DEFENSA'}</span>
+            <span class="sdp-mini-rt">D<b>${profile.ratings.def}</b> R<b>${profile.ratings.run}</b> P<b>${profile.ratings.pass}</b></span>
+          </div>
+        </div>
+        <div class="sdp-body">${groupsHtml}</div>
+        <div class="sdp-footer">
+          <span title="Media Field Goal (I+M+Y+V)">🎯 FG Ø <b>${fgAvg}</b></span>
+          <span title="Media Retorno Kickoff (R+I+M+A)">🏃 KO Ø <b>${koAvg}</b></span>
+        </div>
+      `;
+
+      panel.querySelectorAll('.sdp-die-row').forEach(btn => {
+        btn.addEventListener('click', () => {
+          S.playClick();
+          openDiceInspector(btn.dataset.die, btn.dataset.team);
+        });
+      });
+    });
+  }
+
+  // ---- Show Latest Callout ----
   function showLatestCallout() {
     if (!state.callout) {
       clearTimeout(calloutTimer);
@@ -447,11 +764,17 @@
     } else if (state.phase === 'READY_TO_ROLL' && state.pendingDicePool.length > 0) {
       tray.innerHTML = state.pendingDicePool.map(id => renderDieCube(id, null, true, false)).join('');
     } else if (state.phase === 'KICKOFF_CHOICE') {
-      tray.innerHTML = ['R', 'Iv', 'Br', 'Bl', 'P'].map(id => renderDieCube(id, null, true)).join('');
+      tray.innerHTML = state.optRules && state.optRules.d20SpecialTeams
+        ? renderDieCube('D20', null, true)
+        : ['R', 'Iv', 'Br', 'Bl', 'P'].map(id => renderDieCube(id, null, true)).join('');
     } else if (state.phase === 'PUNT_OPTION') {
-      tray.innerHTML = ['Iv', 'Br', 'Y', 'Bl', 'G'].map(id => renderDieCube(id, null, true)).join('');
+      tray.innerHTML = state.optRules && state.optRules.d20SpecialTeams
+        ? renderDieCube('D20', null, true)
+        : ['Iv', 'Br', 'Y', 'Bl', 'G'].map(id => renderDieCube(id, null, true)).join('');
     } else if (state.phase === 'PUNT_RETURN_CHOICE') {
-      tray.innerHTML = ['G', 'P'].map(id => renderDieCube(id, null, true)).join('');
+      tray.innerHTML = state.optRules && state.optRules.d20SpecialTeams
+        ? [renderDieCube('D20', null, true), renderDieCube('P', null, true)].join('')
+        : ['G', 'P'].map(id => renderDieCube(id, null, true)).join('');
     } else {
       tray.innerHTML = `<div class="dice-empty-hint">Los dados de la jugada aparecerán aquí</div>`;
     }
@@ -466,6 +789,19 @@
 
     // Contextual action buttons based on exact game phase
     const p = state.phase;
+
+    // Online spectator / waiting player gating
+    if (state.mode === 'online' && ONL && ONL.isActive()) {
+      const role = ONL.getRole();
+      if (role === 'spectator') {
+        ctrl.innerHTML = `<div class="onl-tv-status">${describeOnlinePhaseForTV()}</div>`;
+        return;
+      }
+      if (!ONL.canLocalAct(state)) {
+        ctrl.innerHTML = `<div class="dice-empty-hint">⏳ Esperando a <strong>${getOnlineWaitLabel()}</strong>...</div>`;
+        return;
+      }
+    }
 
     if (p === 'COIN_TOSS') {
       addCtrlBtn(ctrl, '🪙 LANZAR MONEDA (INICIAR)', 'btn-gold btn-lg', () => {
@@ -482,6 +818,16 @@
           E.chooseKickoffDeep(state);
           render();
         });
+        if (state.optRules && state.optRules.squibKick) {
+          addCtrlBtn(ctrl, '⚡ SQUIB KICK (R+I+Y+A+V)', 'btn-gold', () => {
+            S.playDiceRoll();
+            rollingAnimActive = true;
+            E.resolveSquibKick(state);
+            playSoundForLastEvent();
+            render();
+            rollingAnimActive = false;
+          });
+        }
         addCtrlBtn(ctrl, '🔥 ONSIDE KICK (R+M+P+REF)', 'btn-danger', () => {
           S.playDiceRoll();
           rollingAnimActive = true;
@@ -495,7 +841,10 @@
       if (E.isBot(state, state.receivingTeam)) {
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ${state.teamNames[state.receivingTeam]} decide si retorna...</div>`;
       } else {
-        addCtrlBtn(ctrl, '🏃 RETORNAR (R+I+M+A+P)', 'btn-primary', () => {
+        const retLbl = state.optRules && state.optRules.d20SpecialTeams
+          ? '🏃 RETORNAR (1d20 desde Y10)'
+          : '🏃 RETORNAR (R+I+M+A+P)';
+        addCtrlBtn(ctrl, retLbl, 'btn-primary', () => {
           S.playDiceRoll();
           rollingAnimActive = true;
           E.resolveKickoffReturn(state);
@@ -574,6 +923,15 @@
     } else if (p === 'PUNT_OPTION') {
       if (E.isBot(state, state.offenseTeam)) {
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ${state.teamNames[state.offenseTeam]} ejecuta el Punt...</div>`;
+      } else if (state.optRules && state.optRules.d20SpecialTeams) {
+        addCtrlBtn(ctrl, '🎲 PUNT CON d20 (35 + d20)', 'btn-gold btn-lg', () => {
+          S.playDiceRoll();
+          rollingAnimActive = true;
+          E.resolvePunt(state, 'A');
+          playSoundForLastEvent();
+          render();
+          rollingAnimActive = false;
+        });
       } else {
         addCtrlBtn(ctrl, '🅰️ SEGURO (I+M+Y+A+V)', 'btn-primary', () => {
           S.playDiceRoll();
@@ -583,14 +941,35 @@
           render();
           rollingAnimActive = false;
         });
-        addCtrlBtn(ctrl, '🅱️ CON DADO P (M+Y+A+V+P)', 'btn-gold', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolvePunt(state, 'B');
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+        const optBWrap = document.createElement('div');
+        optBWrap.className = 'punt-optb-row';
+        const lbl = document.createElement('span');
+        lbl.className = 'punt-optb-label';
+        lbl.textContent = '🅱️ Cambiar por Dado P:';
+        optBWrap.appendChild(lbl);
+        [
+          ['Iv', 'I'],
+          ['Br', 'M'],
+          ['Y', 'Y'],
+          ['Bl', 'A'],
+          ['G', 'V'],
+        ].forEach(([dieId, short]) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-sm btn-gold';
+          btn.textContent = `Quitar ${short}`;
+          btn.addEventListener('click', () => {
+            S.playDiceRoll();
+            rollingAnimActive = true;
+            E.resolvePunt(state, 'B', dieId);
+            playSoundForLastEvent();
+            render();
+            rollingAnimActive = false;
+            syncOnlineAfterAction();
+          });
+          optBWrap.appendChild(btn);
         });
+        ctrl.appendChild(optBWrap);
       }
     } else if (p === 'PENALTY_DECISION') {
       const info = state.pendingPenalty;
@@ -647,7 +1026,10 @@
       if (E.isBot(state, state.receivingTeam)) {
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ${state.teamNames[state.receivingTeam]} decide recepción...</div>`;
       } else {
-        addCtrlBtn(ctrl, '🏃 RETORNAR PUNT (V+P)', 'btn-primary', () => {
+        const retLbl = state.optRules && state.optRules.d20SpecialTeams
+          ? '🏃 RETORNAR PUNT (d20+P)'
+          : '🏃 RETORNAR PUNT (V+P)';
+        addCtrlBtn(ctrl, retLbl, 'btn-primary', () => {
           S.playDiceRoll();
           rollingAnimActive = true;
           E.resolvePuntReturn(state, true);
@@ -737,6 +1119,36 @@
           render();
         });
       }
+    } else if (p === 'DEF_PASS_BURN_PROMPT') {
+      const defTeam = E.oppOf(state.offenseTeam);
+      if (E.isBot(state, defTeam)) {
+        ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ${state.teamNames[defTeam]} decide si pide Tiempo Muerto...</div>`;
+      } else {
+        addCtrlBtn(ctrl, '▶️ DEJAR CORRER RELOJ', 'btn-outline', () => {
+          S.playClick();
+          E.resolveDefPassBurnPrompt(state, false);
+          render();
+        });
+        addCtrlBtn(ctrl, `⏱️ TM DEFENSA (Evitar quema · ${state.teams[defTeam].timeouts} rest.)`, 'btn-gold', () => {
+          S.playWhistle();
+          openTimeoutModalFor('stop_pass_burn', defTeam);
+        });
+      }
+    } else if (p === 'TIMEOUT_RESPONSE') {
+      const pt = state.pendingTimeout;
+      if (pt && E.isBot(state, pt.responderTeam)) {
+        ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ${state.teamNames[pt.responderTeam]} responde al Tiempo Muerto...</div>`;
+      } else if (pt) {
+        addCtrlBtn(ctrl, `⏱️ ELEGIR ACCIÓN (${state.teamNames[pt.responderTeam]})`, 'btn-gold btn-lg', () => {
+          S.playClick();
+          openTimeoutModalFor('respond', pt.responderTeam);
+        });
+        addCtrlBtn(ctrl, '✋ MANTENER MANO', 'btn-outline', () => {
+          S.playClick();
+          E.resolveTimeoutResponse(state, 'keep');
+          render();
+        });
+      }
     } else if (p === 'PAT_CHOICE') {
       if (E.isBot(state, state.offenseTeam)) {
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ${state.teamNames[state.offenseTeam]} elige conversión...</div>`;
@@ -749,11 +1161,18 @@
           render();
           rollingAnimActive = false;
         });
-        addCtrlBtn(ctrl, '🔥 CONVERSIÓN DE 2 PTS (Y2)', 'btn-gold', () => {
+        const btn2 = document.createElement('button');
+        btn2.type = 'button';
+        btn2.className = 'btn btn-gold';
+        btn2.textContent = '🔥 CONVERSIÓN DE 2 PTS (Y2)';
+        btn2.disabled = E.cardsTotal(state, state.offenseTeam) === 0;
+        btn2.addEventListener('click', () => {
           S.playWhistle();
           E.startTwoPointConversion(state);
           render();
+          syncOnlineAfterAction();
         });
+        ctrl.appendChild(btn2);
       }
     } else if (p === 'POST_SPECIAL_READY') {
       const nextLabel = state.pendingNextPhase === 'END_HALF'
@@ -766,6 +1185,16 @@
         E.continueFromPostSpecial(state);
         render();
       });
+      if (E.canDefenseStopRunBurn(state)) {
+        const defTeam = E.oppOf(state.lastBurnedRunCard.team);
+        const allowLocalStop = state.mode === 'online' ? ONL.canLocalDefenseStopBurn(state) : !E.isBot(state, defTeam);
+        if (allowLocalStop) {
+          addCtrlBtn(ctrl, `⏱️ TM DEFENSA (Evitar quema · ${state.teams[defTeam].timeouts})`, 'btn-gold btn-sm', () => {
+            S.playWhistle();
+            openTimeoutModalFor('stop_run_burn', defTeam);
+          });
+        }
+      }
     } else if (p === 'HALFTIME') {
       addCtrlBtn(ctrl, '▶️ COMENZAR 2ª MITAD', 'btn-gold btn-lg', () => {
         S.playHorn();
@@ -786,7 +1215,16 @@
     btn.type = 'button';
     btn.className = `btn ${cls}`;
     btn.textContent = label;
-    btn.addEventListener('click', onClick);
+    btn.addEventListener('click', () => {
+      const before = state && state.mode === 'online'
+        ? `${state.phase}|${state.down}|${state.ballPos}|${state.scores.home}-${state.scores.away}|${state.lastRolls ? state.lastRolls.length : 0}|${state.breakawayAccumYards}|${state.teams.home.timeouts}-${state.teams.away.timeouts}|${state.pendingTimeout ? 1 : 0}|${state.fakeKickOffChoice}|${state.fakeKickDefChoice}`
+        : '';
+      onClick();
+      if (state && state.mode === 'online') {
+        const after = `${state.phase}|${state.down}|${state.ballPos}|${state.scores.home}-${state.scores.away}|${state.lastRolls ? state.lastRolls.length : 0}|${state.breakawayAccumYards}|${state.teams.home.timeouts}-${state.teams.away.timeouts}|${state.pendingTimeout ? 1 : 0}|${state.fakeKickOffChoice}|${state.fakeKickDefChoice}`;
+        if (after !== before) syncOnlineAfterAction();
+      }
+    });
     container.appendChild(btn);
   }
 
@@ -831,6 +1269,36 @@
       confirmBtn.disabled = true;
       toBtn.disabled = true;
       carousel.innerHTML = `<div class="hand-empty-msg">Sigue las indicaciones en el área de dados arriba.</div>`;
+      return;
+    }
+
+    // Online Spectator: hide cards entirely (CSS hides dock; safe message fallback)
+    if (state.mode === 'online' && ONL && ONL.getRole() === 'spectator') {
+      confirmBtn.disabled = true;
+      toBtn.disabled = true;
+      carousel.innerHTML = `<div class="hand-empty-msg">📺 Modo TV — Las cartas permanecen ocultas hasta revelarse.</div>`;
+      return;
+    }
+
+    // Online waiting player: show OWN hand read-only so they can plan ahead without leaking rival's hand
+    if (state.mode === 'online' && ONL && ONL.getRole() !== activeTeam) {
+      const myRole = ONL.getRole();
+      const myData = state.teams[myRole];
+      const mySide = myRole === state.offenseTeam ? 'offense' : 'defense';
+      roleBadge.textContent = mySide === 'offense' ? 'ATAQUE' : 'DEFENSA';
+      roleBadge.className = 'hand-role-badge' + (mySide === 'defense' ? ' def' : '');
+      titleEl.textContent = `Esperando a ${state.teamNames[activeTeam]}... (tu mano en vista previa)`;
+      countEl.textContent = `(${myData.hand.length} cartas · ${myData.deck.length} en mazo)`;
+      confirmBtn.disabled = true;
+      toBtn.disabled = true;
+      myData.hand.forEach(cardObj => {
+        const restricted = mySide === 'offense' && !E.isCardPlayable(state, cardObj);
+        carousel.appendChild(buildCardElement(mySide, cardObj.playId, {
+          uid: cardObj.uid,
+          interactive: false,
+          restricted,
+        }));
+      });
       return;
     }
 
@@ -938,6 +1406,13 @@
           playSoundForLastEvent();
           render();
           rollingAnimActive = false;
+        } else if (kt === 'squib') {
+          S.playDiceRoll();
+          rollingAnimActive = true;
+          E.resolveSquibKick(state);
+          playSoundForLastEvent();
+          render();
+          rollingAnimActive = false;
         } else {
           S.playWhistle();
           E.chooseKickoffDeep(state);
@@ -986,7 +1461,9 @@
       scheduleBot(() => {
         S.playDiceRoll();
         rollingAnimActive = true;
-        E.resolvePunt(state, AI.choosePuntOption(state, d));
+        const opt = AI.choosePuntOption(state, d);
+        const rep = opt === 'B' ? AI.choosePuntReplaceDie(state, d) : 'Iv';
+        E.resolvePunt(state, opt, rep);
         playSoundForLastEvent();
         render();
         rollingAnimActive = false;
@@ -1035,6 +1512,37 @@
         E.resolvePassClockBurn(state, burn);
         render();
       }, 650);
+    } else if (p === 'DEF_PASS_BURN_PROMPT' && E.isBot(state, E.oppOf(state.offenseTeam))) {
+      scheduleBot(() => {
+        const tutActive = window.TutorialManager && window.TutorialManager.isActive();
+        const stopIt = !tutActive && AI.shouldDefenseTimeoutStopBurn(state, d);
+        if (stopIt) {
+          const defTeam = E.oppOf(state.offenseTeam);
+          const resp = AI.chooseTimeoutResponse(defTeam, state, d);
+          S.playWhistle();
+          E.resolveDefPassBurnPrompt(state, true, resp.action, resp.cardUid);
+        } else {
+          E.resolveDefPassBurnPrompt(state, false);
+        }
+        render();
+      }, 650);
+    } else if (p === 'TIMEOUT_RESPONSE' && state.pendingTimeout && E.isBot(state, state.pendingTimeout.responderTeam)) {
+      scheduleBot(() => {
+        const resp = AI.chooseTimeoutResponse(state.pendingTimeout.responderTeam, state, d);
+        E.resolveTimeoutResponse(state, resp.action, resp.cardUid);
+        render();
+      }, 600);
+    } else if (p === 'POST_SPECIAL_READY' && E.canDefenseStopRunBurn(state) && E.isBot(state, E.oppOf(state.lastBurnedRunCard.team))) {
+      const tutActive = window.TutorialManager && window.TutorialManager.isActive();
+      if (!tutActive && AI.shouldDefenseTimeoutStopBurn(state, d)) {
+        scheduleBot(() => {
+          const defTeam = E.oppOf(state.lastBurnedRunCard.team);
+          const resp = AI.chooseTimeoutResponse(defTeam, state, d);
+          S.playWhistle();
+          E.defenseStopClockBurnWithTimeout(state, resp.action, resp.cardUid);
+          render();
+        }, 700);
+      }
     } else if (p === 'HAIL_MARY_PROMPT' && E.isBot(state, state.offenseTeam)) {
       scheduleBot(() => {
         S.playDiceRoll();
@@ -1191,14 +1699,47 @@
     svg.innerHTML = html;
   }
 
-  // ---- Timeout Modal ----
-  function openTimeoutModal() {
+  // ---- Timeout Modal (supports Call / Respond / Stop Run Burn / Stop Pass Burn) ----
+  function executeTimeoutModalAction(action, cardUid = null) {
     if (!state || !activeTimeoutTeam) return;
-    const t = state.teams[activeTimeoutTeam];
-    if (t.timeouts <= 0) return;
+    $('timeout-modal').classList.add('hidden');
+    if (timeoutModalMode === 'respond') {
+      S.playClick();
+      E.resolveTimeoutResponse(state, action, cardUid);
+    } else if (timeoutModalMode === 'stop_run_burn') {
+      S.playWhistle();
+      E.defenseStopClockBurnWithTimeout(state, action, cardUid);
+    } else if (timeoutModalMode === 'stop_pass_burn') {
+      S.playWhistle();
+      E.resolveDefPassBurnPrompt(state, true, action, cardUid);
+    } else {
+      S.playWhistle();
+      E.callTimeout(state, activeTimeoutTeam, action, cardUid);
+    }
+    timeoutModalMode = 'call';
+    render();
+    syncOnlineAfterAction();
+  }
 
-    $('to-modal-desc').textContent = `${state.teamNames[activeTimeoutTeam]} — Te quedan ${t.timeouts} tiempos muertos esta mitad.`;
-    $('btn-to-refresh').disabled = t.deck.length + t.hand.length === 0;
+  function openTimeoutModalFor(mode, team) {
+    if (!state || !team) return;
+    const t = state.teams[team];
+    if (mode !== 'respond' && t.timeouts <= 0) return;
+    timeoutModalMode = mode;
+    activeTimeoutTeam = team;
+
+    const handCount = t.hand.length;
+    if (mode === 'respond') {
+      $('to-modal-desc').textContent = `${state.teamNames[team]} — El rival pidió Tiempo Muerto. Tú también puedes elegir una opción:`;
+    } else if (mode === 'stop_run_burn' || mode === 'stop_pass_burn') {
+      $('to-modal-desc').textContent = `${state.teamNames[team]} — Tiempo Muerto para impedir quemar carta (${t.timeouts} rest.).`;
+    } else {
+      $('to-modal-desc').textContent = `${state.teamNames[team]} — Te quedan ${t.timeouts} tiempos muertos esta mitad.`;
+    }
+
+    $('btn-to-refresh').textContent = `🔄 Barajar mano y robar ${handCount} carta(s) nuevas`;
+    $('btn-to-refresh').disabled = t.deck.length + handCount === 0;
+    $('btn-to-keep').classList.toggle('hidden', mode === 'call');
 
     const list = $('to-discard-list');
     list.innerHTML = '';
@@ -1211,17 +1752,16 @@
         btn.type = 'button';
         btn.className = 'btn btn-sm btn-outline';
         btn.textContent = `+ ${meta.name}`;
-        btn.addEventListener('click', () => {
-          S.playWhistle();
-          E.callTimeout(state, activeTimeoutTeam, 'recover', c.uid);
-          $('timeout-modal').classList.add('hidden');
-          render();
-        });
+        btn.addEventListener('click', () => executeTimeoutModalAction('recover', c.uid));
         list.appendChild(btn);
       });
     }
 
     $('timeout-modal').classList.remove('hidden');
+  }
+
+  function openTimeoutModal() {
+    openTimeoutModalFor('call', activeTimeoutTeam);
   }
 
   // ---- Game Over Modal ----
@@ -1258,11 +1798,402 @@
     selectedHandCardUid = null;
     clearBotTimer();
     $('gameover-modal').classList.add('hidden');
+    $('team-select-modal').classList.add('hidden');
     $('play-log').classList.add('hidden');
     state = E.createInitialState(config);
+    applyTeamThemes(state);
     showScreen('game-screen');
     S.playHorn();
     render();
+  }
+
+  // ---- NFL Team Selector Modal ----
+  function ratingBarPct(val) {
+    // Map [68..96] -> [18..100]% so NFL rating differences read clearly like the expansion box
+    return Math.max(12, Math.min(100, Math.round(((val - 65) / 31) * 100)));
+  }
+
+  function populateDivisionFilter() {
+    const sel = $('ts-division-filter');
+    if (!sel || sel.options.length > 1) return;
+    NFL_DIVISIONS.forEach(div => {
+      const opt = document.createElement('option');
+      opt.value = div;
+      opt.textContent = div;
+      sel.appendChild(opt);
+    });
+  }
+
+  function openTeamSelector(opts) {
+    populateDivisionFilter();
+    tsState.mode = opts.mode;
+    tsState.difficulty = opts.difficulty || 'medium';
+    tsState.humanTeam = opts.humanTeam || 'home';
+    tsState.activeSlot = opts.mode === '1p' ? tsState.humanTeam : 'home';
+    if (!tsState.homeTeamId || tsState.homeTeamId === 'DEFAULT') tsState.homeTeamId = 'KC';
+    if (!tsState.awayTeamId || tsState.awayTeamId === 'DEFAULT') tsState.awayTeamId = 'PHI';
+    if (tsState.homeTeamId === tsState.awayTeamId) {
+      tsState.awayTeamId = getRandomNflTeam(tsState.homeTeamId).id;
+    }
+
+    const npcRow = $('ts-npc-row');
+    if (tsState.mode === '1p') {
+      npcRow.classList.remove('hidden');
+      $('ts-random-npc').checked = tsState.randomNpc;
+    } else {
+      npcRow.classList.add('hidden');
+      tsState.randomNpc = false;
+    }
+
+    renderTeamSelector();
+    $('team-select-modal').classList.remove('hidden');
+  }
+
+  function renderSlotCard(slot) {
+    const el = $(`ts-slot-${slot}`);
+    const isNpc = tsState.mode === '1p' && slot !== tsState.humanTeam;
+    const isRandomNpc = isNpc && tsState.randomNpc;
+    const isFocused = tsState.activeSlot === slot;
+    const roleLabel = slot === 'home' ? 'HOME' : 'AWAY';
+    const whoLabel = tsState.mode === '1p'
+      ? (isNpc ? `BOT ${tsState.difficulty === 'easy' ? 'FÁCIL' : tsState.difficulty === 'hard' ? 'DIFÍCIL' : 'MEDIO'}` : 'TÚ')
+      : ($('input-' + slot + '-name')?.value?.trim().toUpperCase() || roleLabel);
+
+    el.classList.toggle('active', isFocused);
+
+    if (isRandomNpc) {
+      el.style.setProperty('--slot-accent', '#facc15');
+      el.innerHTML = `
+        <div class="ts-slot-head">
+          <div class="ts-slot-role-wrap">
+            <span class="ts-slot-badge">${roleLabel} · ${whoLabel}</span>
+            <strong class="ts-slot-name">? ALEATORIO NFL</strong>
+            <span class="ts-slot-div">Se sorteará un equipo al empezar</span>
+          </div>
+          <span class="ts-ovr-pill ovr-rand">??</span>
+        </div>
+        <div class="ts-slot-random-msg">🎲 Sorpresa garantizada (distinto a tu equipo)</div>
+      `;
+      return;
+    }
+
+    const team = getTeamById(slot === 'home' ? tsState.homeTeamId : tsState.awayTeamId);
+    el.style.setProperty('--slot-accent', team.colors.primary);
+    el.innerHTML = `
+      <div class="ts-slot-head">
+        <div class="ts-slot-role-wrap">
+          <span class="ts-slot-badge">${roleLabel} · ${whoLabel}</span>
+          <strong class="ts-slot-name">
+            <span class="ts-swatch" style="background:${team.colors.primary};border-color:${team.colors.secondary}"></span>
+            ${team.city} ${team.name}
+          </strong>
+          <span class="ts-slot-div">${team.division} · ${team.style}</span>
+        </div>
+        <span class="ts-ovr-pill" title="Nota Global">OVR <strong>${team.ratings.ovr}</strong></span>
+      </div>
+      <div class="ts-bars">
+        <div class="ts-bar-row">
+          <span class="ts-bar-lbl">DEF</span>
+          <div class="ts-bar-track"><div class="ts-bar-fill bar-def" style="width:${ratingBarPct(team.ratings.def)}%"></div></div>
+          <span class="ts-bar-val">${team.ratings.def}</span>
+        </div>
+        <div class="ts-bar-row">
+          <span class="ts-bar-lbl">RUN</span>
+          <div class="ts-bar-track"><div class="ts-bar-fill bar-run" style="width:${ratingBarPct(team.ratings.run)}%"></div></div>
+          <span class="ts-bar-val">${team.ratings.run}</span>
+        </div>
+        <div class="ts-bar-row">
+          <span class="ts-bar-lbl">PASS</span>
+          <div class="ts-bar-track"><div class="ts-bar-fill bar-pass" style="width:${ratingBarPct(team.ratings.pass)}%"></div></div>
+          <span class="ts-bar-val">${team.ratings.pass}</span>
+        </div>
+      </div>
+      <div class="ts-slot-actions">
+        <button type="button" class="btn-tiny ts-btn-dice" data-team="${team.id}">🎲 Ver dados</button>
+        <button type="button" class="btn-tiny ts-btn-rand" data-slot="${slot}">🔀 Aleatorio</button>
+      </div>
+    `;
+
+    el.querySelector('.ts-btn-dice').addEventListener('click', e => {
+      e.stopPropagation();
+      S.playClick();
+      openDiceInspector('R', team.id);
+    });
+    el.querySelector('.ts-btn-rand').addEventListener('click', e => {
+      e.stopPropagation();
+      S.playClick();
+      const otherId = slot === 'home' ? tsState.awayTeamId : tsState.homeTeamId;
+      const picked = getRandomNflTeam(otherId);
+      if (slot === 'home') tsState.homeTeamId = picked.id;
+      else tsState.awayTeamId = picked.id;
+      renderTeamSelector();
+    });
+  }
+
+  function renderTeamSelector() {
+    renderSlotCard('home');
+    renderSlotCard('away');
+
+    const hintEl = $('ts-active-hint');
+    if (hintEl) {
+      hintEl.innerHTML = `Editando: <strong>${tsState.activeSlot.toUpperCase()}</strong>`;
+    }
+
+    // Filter & sort grid
+    const q = tsState.search.trim().toLowerCase();
+    let list = NFL_TEAMS.filter(t => {
+      if (tsState.confFilter !== 'ALL' && t.conference !== tsState.confFilter) return false;
+      if (tsState.divFilter !== 'ALL' && t.division !== tsState.divFilter) return false;
+      if (q) {
+        const hay = `${t.city} ${t.name} ${t.abbr} ${t.division}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      if (tsState.sortBy === 'name') return `${a.city} ${a.name}`.localeCompare(`${b.city} ${b.name}`);
+      return b.ratings[tsState.sortBy] - a.ratings[tsState.sortBy] || a.name.localeCompare(b.name);
+    });
+
+    const grid = $('ts-grid');
+    grid.innerHTML = '';
+    if (list.length === 0) {
+      grid.innerHTML = `<div class="ts-empty">No hay equipos que coincidan con el filtro.</div>`;
+      return;
+    }
+
+    list.forEach(team => {
+      const isHome = tsState.homeTeamId === team.id;
+      const isAway = tsState.awayTeamId === team.id && !(tsState.mode === '1p' && tsState.humanTeam === 'home' && tsState.randomNpc);
+      const isHomeActual = isHome && !(tsState.mode === '1p' && tsState.humanTeam === 'away' && tsState.randomNpc);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'ts-team-card' + (isHomeActual ? ' sel-home' : '') + (isAway ? ' sel-away' : '');
+      card.style.setProperty('--tc-primary', team.colors.primary);
+      card.style.setProperty('--tc-secondary', team.colors.secondary);
+
+      const tags = [];
+      if (isHomeActual) tags.push('<span class="ts-tag tag-home">HOME</span>');
+      if (isAway) tags.push('<span class="ts-tag tag-away">AWAY</span>');
+
+      card.innerHTML = `
+        <div class="ts-tc-bar"></div>
+        <div class="ts-tc-top">
+          <span class="ts-tc-abbr" style="background:${team.colors.primary};color:${team.colors.text}">${team.abbr}</span>
+          <div class="ts-tc-titles">
+            <strong>${team.name}</strong>
+            <span>${team.city}</span>
+          </div>
+          <span class="ts-tc-ovr">${team.ratings.ovr}</span>
+        </div>
+        <div class="ts-tc-stats">
+          <span class="st-def" title="Defensa">D <b>${team.ratings.def}</b></span>
+          <span class="st-run" title="Carrera">R <b>${team.ratings.run}</b></span>
+          <span class="st-pass" title="Pase">P <b>${team.ratings.pass}</b></span>
+        </div>
+        ${tags.length ? `<div class="ts-tc-tags">${tags.join('')}</div>` : ''}
+      `;
+
+      card.addEventListener('click', () => {
+        S.playClick();
+        const isNpcSlot = tsState.mode === '1p' && tsState.activeSlot !== tsState.humanTeam;
+        if (isNpcSlot && tsState.randomNpc) {
+          tsState.randomNpc = false;
+          $('ts-random-npc').checked = false;
+        }
+        if (tsState.activeSlot === 'home') {
+          tsState.homeTeamId = team.id;
+          if (tsState.mode === '2p') tsState.activeSlot = 'away';
+        } else {
+          tsState.awayTeamId = team.id;
+          if (tsState.mode === '2p') tsState.activeSlot = 'home';
+        }
+        renderTeamSelector();
+      });
+
+      grid.appendChild(card);
+    });
+  }
+
+  function confirmNflMatchStart() {
+    let homeId = tsState.homeTeamId;
+    let awayId = tsState.awayTeamId;
+    if (tsState.mode === '1p' && tsState.randomNpc) {
+      if (tsState.humanTeam === 'home') {
+        awayId = getRandomNflTeam(homeId).id;
+      } else {
+        homeId = getRandomNflTeam(awayId).id;
+      }
+    }
+    const homeTeam = getTeamById(homeId);
+    const awayTeam = getTeamById(awayId);
+    if (tsState.mode === 'online_pick' && onlinePickSlot) {
+      const pickedId = onlinePickSlot === 'home' ? homeId : awayId;
+      const patch = onlinePickSlot === 'home' ? { home_team_id: pickedId } : { away_team_id: pickedId };
+      $('team-select-modal').classList.add('hidden');
+      onlinePickSlot = null;
+      ONL.updateLobby(patch).then(() => renderOnlineLobby()).catch(err => showOnlineError(err.message));
+      return;
+    }
+    startGame({
+      mode: tsState.mode,
+      difficulty: tsState.difficulty,
+      humanTeam: tsState.humanTeam,
+      homeTeamId: homeId,
+      awayTeamId: awayId,
+      homeName: homeTeam.name.toUpperCase(),
+      awayName: awayTeam.name.toUpperCase(),
+      optRules: { ...optRules },
+    });
+  }
+
+  // ---- Optional Rules Modal ----
+  function openOptRulesModal() {
+    $('opt-turnovers').checked = !!optRules.turnovers;
+    $('opt-breakaway-td').checked = !!optRules.breakawayTD;
+    $('opt-squib-kick').checked = !!optRules.squibKick;
+    $('opt-adv-broken').checked = !!optRules.advancedBrokenPlays;
+    $('opt-d20-st').checked = !!optRules.d20SpecialTeams;
+    $('opt-rules-modal').classList.remove('hidden');
+  }
+
+  // ---- Tryhard Dice Comparator Modal ----
+  function computeDieStats(faces) {
+    const avg = faces.reduce((a, b) => a + b, 0) / faces.length;
+    const variance = faces.reduce((a, b) => a + (b - avg) * (b - avg), 0) / faces.length;
+    return {
+      avg,
+      min: Math.min(...faces),
+      max: Math.max(...faces),
+      std: Math.sqrt(variance),
+    };
+  }
+
+  function populateCmpDivisionFilter() {
+    const sel = $('cmp-division-filter');
+    if (!sel || sel.options.length > 1) return;
+    NFL_DIVISIONS.forEach(div => {
+      const opt = document.createElement('option');
+      opt.value = div;
+      opt.textContent = div;
+      sel.appendChild(opt);
+    });
+  }
+
+  function renderCmpDieTabs() {
+    const wrap = $('cmp-die-tabs');
+    wrap.innerHTML = '';
+    TEAM_DICE_IDS.forEach(id => {
+      const def = DICE_DEFS[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'die-chip' + (id === cmpState.dieId ? ' active' : '');
+      btn.innerHTML = `<span class="die-chip-dot ${def.badgeClass}"></span><span>${def.name.replace(' (Negro)', '')}</span>`;
+      btn.addEventListener('click', () => {
+        S.playClick();
+        cmpState.dieId = id;
+        renderDiceComparator();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  function renderDiceComparator() {
+    renderCmpDieTabs();
+    const dieId = cmpState.dieId;
+    const def = DICE_DEFS[dieId];
+    const isDefDie = dieId === 'D';
+    const ratingKey = isDefDie ? 'def' : (def.group === 'run' ? 'run' : 'pass');
+    const ratingLabel = ratingKey === 'def' ? 'DEF' : ratingKey === 'run' ? 'RUN' : 'PASS';
+    $('cmp-rating-col').textContent = `${ratingLabel} / OVR`;
+
+    const baseFaces = DEFAULT_TEAM.dice[dieId];
+    const baseSt = computeDieStats(baseFaces);
+
+    const q = cmpState.search.trim().toLowerCase();
+    const rows = NFL_TEAMS.filter(t => {
+      if (cmpState.confFilter !== 'ALL' && t.conference !== cmpState.confFilter) return false;
+      if (cmpState.divFilter !== 'ALL' && t.division !== cmpState.divFilter) return false;
+      if (q) {
+        const hay = `${t.city} ${t.name} ${t.abbr} ${t.division}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).map(team => {
+      const faces = team.dice[dieId];
+      const st = computeDieStats(faces);
+      return { team, faces, st, delta: st.avg - baseSt.avg };
+    });
+
+    rows.sort((a, b) => {
+      if (cmpState.sortBy === 'name') return `${a.team.city} ${a.team.name}`.localeCompare(`${b.team.city} ${b.team.name}`);
+      if (cmpState.sortBy === 'ovr') return b.team.ratings.ovr - a.team.ratings.ovr || b.st.avg - a.st.avg;
+      if (cmpState.sortBy === 'std') return b.st.std - a.st.std;
+      if (cmpState.sortBy === 'max') return isDefDie ? a.st.min - b.st.min : b.st.max - a.st.max;
+      if (cmpState.sortBy === 'min') return isDefDie ? a.st.max - b.st.max : b.st.min - a.st.min;
+      if (cmpState.sortBy === 'worst') return isDefDie ? b.st.avg - a.st.avg : a.st.avg - b.st.avg;
+      // Default: 'best' (for defense die D, more negative is BETTER!)
+      return isDefDie ? a.st.avg - b.st.avg : b.st.avg - a.st.avg;
+    });
+
+    const tbody = $('cmp-tbody');
+    tbody.innerHTML = '';
+
+    const makeRow = (team, faces, st, delta, rankLabel, isBase = false) => {
+      const tr = document.createElement('tr');
+      if (isBase) tr.className = 'cmp-row-base';
+      const better = isDefDie ? delta < -0.005 : delta > 0.005;
+      const worse = isDefDie ? delta > 0.005 : delta < -0.005;
+      const deltaCls = better ? 'cmp-good' : worse ? 'cmp-bad' : 'cmp-flat';
+      const deltaTxt = isBase ? 'BASE' : `${delta > 0 ? '+' : ''}${delta.toFixed(2)}`;
+
+      const pipsHtml = faces.map((v, i) => {
+        const diffFace = v - baseFaces[i];
+        const fBetter = isDefDie ? diffFace < 0 : diffFace > 0;
+        const fWorse = isDefDie ? diffFace > 0 : diffFace < 0;
+        const fCls = isBase ? '' : fBetter ? 'face-up' : fWorse ? 'face-down' : '';
+        return `<span class="cmp-pip ${def.badgeClass} ${fCls}">${v}</span>`;
+      }).join('');
+
+      tr.innerHTML = `
+        <td class="cmp-rank">${rankLabel}</td>
+        <td class="cmp-team-cell">
+          <span class="ts-tc-abbr" style="background:${team.colors.primary};color:${team.colors.text}">${team.abbr}</span>
+          <div class="cmp-team-txt">
+            <strong>${team.name}</strong>
+            <span>${team.city}</span>
+          </div>
+        </td>
+        <td class="cmp-rate-cell">
+          <b>${team.ratings[ratingKey]}</b>
+          <span>OVR ${team.ratings.ovr}</span>
+        </td>
+        <td><div class="cmp-pips">${pipsHtml}</div></td>
+        <td class="cmp-num"><strong>${st.avg >= 0 ? '' : ''}${st.avg.toFixed(2)}</strong></td>
+        <td class="cmp-num ${deltaCls}">${deltaTxt}</td>
+        <td class="cmp-num cmp-muted">${st.min}…${st.max}</td>
+        <td class="cmp-num cmp-muted">${st.std.toFixed(2)}</td>
+      `;
+      tr.addEventListener('click', () => {
+        S.playClick();
+        openDiceInspector(dieId, team.id);
+      });
+      return tr;
+    };
+
+    // Always pin Default Base reference row at the top!
+    tbody.appendChild(makeRow(DEFAULT_TEAM, baseFaces, baseSt, 0, '—', true));
+    rows.forEach((r, idx) => {
+      tbody.appendChild(makeRow(r.team, r.faces, r.st, r.delta, String(idx + 1), false));
+    });
+  }
+
+  function openDiceComparator(dieId = null) {
+    populateCmpDivisionFilter();
+    if (dieId && TEAM_DICE_IDS.includes(dieId)) cmpState.dieId = dieId;
+    renderDiceComparator();
+    $('dice-compare-modal').classList.remove('hidden');
   }
 
   // ---- Wire All Events ----
@@ -1282,30 +2213,165 @@
     $('btn-start-1p').addEventListener('click', () => {
       const diff = $('difficulty-selector').querySelector('.seg-btn.active').dataset.value;
       const side = $('team-side-selector').querySelector('.seg-btn.active').dataset.value;
+      const tMode = $('teams-mode-1p').querySelector('.seg-btn.active').dataset.value;
+      if (tMode === 'nfl') {
+        S.playClick();
+        openTeamSelector({ mode: '1p', difficulty: diff, humanTeam: side });
+        return;
+      }
       const diffLabel = diff === 'easy' ? 'FÁCIL' : diff === 'hard' ? 'DIFÍCIL' : 'MEDIO';
       startGame({
         mode: '1p',
         difficulty: diff,
         humanTeam: side,
+        homeTeamId: 'DEFAULT',
+        awayTeamId: 'DEFAULT',
         homeName: side === 'home' ? 'TÚ' : `BOT ${diffLabel}`,
         awayName: side === 'away' ? 'TÚ' : `BOT ${diffLabel}`,
+        optRules: { ...optRules },
       });
     });
 
     // Mode 2: 2P Pass & Play
     $('btn-start-2p').addEventListener('click', () => {
+      const tMode = $('teams-mode-2p').querySelector('.seg-btn.active').dataset.value;
+      if (tMode === 'nfl') {
+        S.playClick();
+        openTeamSelector({ mode: '2p' });
+        return;
+      }
       startGame({
         mode: '2p',
+        homeTeamId: 'DEFAULT',
+        awayTeamId: 'DEFAULT',
         homeName: $('input-home-name').value || 'HOME',
         awayName: $('input-away-name').value || 'AWAY',
+        optRules: { ...optRules },
       });
     });
 
-    // Mode 3: Online Coming Soon
+    // NFL Team Selector events
+    ['home', 'away'].forEach(slot => {
+      const slotEl = $(`ts-slot-${slot}`);
+      slotEl.addEventListener('click', () => {
+        S.playClick();
+        tsState.activeSlot = slot;
+        renderTeamSelector();
+      });
+    });
+
+    $('ts-random-npc').addEventListener('change', e => {
+      S.playClick();
+      tsState.randomNpc = e.target.checked;
+      renderTeamSelector();
+    });
+
+    $('ts-conf-tabs').querySelectorAll('.ts-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        S.playClick();
+        $('ts-conf-tabs').querySelectorAll('.ts-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        tsState.confFilter = btn.dataset.conf;
+        renderTeamSelector();
+      });
+    });
+
+    $('ts-division-filter').addEventListener('change', e => {
+      tsState.divFilter = e.target.value;
+      renderTeamSelector();
+    });
+    $('ts-sort').addEventListener('change', e => {
+      tsState.sortBy = e.target.value;
+      renderTeamSelector();
+    });
+    $('ts-search').addEventListener('input', e => {
+      tsState.search = e.target.value;
+      renderTeamSelector();
+    });
+
+    $('btn-ts-use-default').addEventListener('click', () => {
+      const diffLabel = tsState.difficulty === 'easy' ? 'FÁCIL' : tsState.difficulty === 'hard' ? 'DIFÍCIL' : 'MEDIO';
+      if (tsState.mode === '1p') {
+        startGame({
+          mode: '1p',
+          difficulty: tsState.difficulty,
+          humanTeam: tsState.humanTeam,
+          homeTeamId: 'DEFAULT',
+          awayTeamId: 'DEFAULT',
+          homeName: tsState.humanTeam === 'home' ? 'TÚ' : `BOT ${diffLabel}`,
+          awayName: tsState.humanTeam === 'away' ? 'TÚ' : `BOT ${diffLabel}`,
+          optRules: { ...optRules },
+        });
+      } else {
+        startGame({
+          mode: '2p',
+          homeTeamId: 'DEFAULT',
+          awayTeamId: 'DEFAULT',
+          homeName: $('input-home-name').value || 'HOME',
+          awayName: $('input-away-name').value || 'AWAY',
+          optRules: { ...optRules },
+        });
+      }
+    });
+
+    $('btn-ts-optrules').addEventListener('click', () => {
+      S.playClick();
+      openOptRulesModal();
+    });
+
+    $('btn-ts-confirm').addEventListener('click', confirmNflMatchStart);
+
+    // Optional Rules Modal bindings
+    [
+      ['opt-turnovers', 'turnovers'],
+      ['opt-breakaway-td', 'breakawayTD'],
+      ['opt-squib-kick', 'squibKick'],
+      ['opt-adv-broken', 'advancedBrokenPlays'],
+      ['opt-d20-st', 'd20SpecialTeams'],
+    ].forEach(([elId, key]) => {
+      $(elId).addEventListener('change', e => {
+        S.playClick();
+        optRules[key] = e.target.checked;
+        saveOptRules();
+      });
+    });
+    $('btn-optrules-reset').addEventListener('click', () => {
+      S.playClick();
+      optRules = { ...DEFAULT_OPT_RULES };
+      saveOptRules();
+      openOptRulesModal();
+    });
+
+    // Tryhard Dice Comparator bindings
+    $('cmp-conf-tabs').querySelectorAll('.ts-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        S.playClick();
+        $('cmp-conf-tabs').querySelectorAll('.ts-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        cmpState.confFilter = btn.dataset.conf;
+        renderDiceComparator();
+      });
+    });
+    $('cmp-division-filter').addEventListener('change', e => {
+      cmpState.divFilter = e.target.value;
+      renderDiceComparator();
+    });
+    $('cmp-sort').addEventListener('change', e => {
+      cmpState.sortBy = e.target.value;
+      renderDiceComparator();
+    });
+    $('cmp-search').addEventListener('input', e => {
+      cmpState.search = e.target.value;
+      renderDiceComparator();
+    });
+
+    // Mode 3: Online Multiplayer Hub
     $('btn-online-info').addEventListener('click', () => {
       S.playClick();
-      $('online-modal').classList.remove('hidden');
+      openOnlineHub();
     });
+
+    bindOnlineHubEvents();
 
     // Menu links
     $('btn-menu-playbook').addEventListener('click', () => {
@@ -1315,6 +2381,14 @@
     $('btn-menu-dice').addEventListener('click', () => {
       S.playClick();
       openDiceInspector('R');
+    });
+    $('btn-menu-compare').addEventListener('click', () => {
+      S.playClick();
+      openDiceComparator('G');
+    });
+    $('btn-menu-optrules').addEventListener('click', () => {
+      S.playClick();
+      openOptRulesModal();
     });
     $('btn-menu-rules').addEventListener('click', () => {
       S.playClick();
@@ -1340,6 +2414,18 @@
       S.playClick();
       openDiceInspector('R');
     });
+    $('btn-pedestal-ref').addEventListener('click', () => {
+      S.playClick();
+      openDiceInspector('REF');
+    });
+    $('btn-pedestal-pen').addEventListener('click', () => {
+      S.playClick();
+      openDiceInspector('PEN');
+    });
+    $('btn-open-compare').addEventListener('click', () => {
+      S.playClick();
+      openDiceComparator();
+    });
     $('btn-open-playbook').addEventListener('click', () => {
       S.playClick();
       const side = state && state.phase === 'PLAY_SELECT_DEF' ? 'defense' : 'offense';
@@ -1358,9 +2444,15 @@
       if (window.TutorialManager && window.TutorialManager.isActive()) {
         window.TutorialManager.exit(null);
       }
+      if (state && state.mode === 'online' && ONL && ONL.isActive()) {
+        ONL.leaveRoom().catch(() => {});
+      }
       clearBotTimer();
       E.clearForcedRolls();
       state = null;
+      applyTeamThemes(null);
+      $('tv-broadcast-bar').classList.add('hidden');
+      $('game-screen').classList.remove('tv-spectator-mode');
       showScreen('menu-screen');
     });
 
@@ -1376,6 +2468,7 @@
         E.selectDefenseCard(state, uid);
       }
       render();
+      syncOnlineAfterAction();
     });
 
     // Timeout
@@ -1383,13 +2476,8 @@
       S.playClick();
       openTimeoutModal();
     });
-    $('btn-to-refresh').addEventListener('click', () => {
-      if (!state || !activeTimeoutTeam) return;
-      S.playWhistle();
-      E.callTimeout(state, activeTimeoutTeam, 'refresh');
-      $('timeout-modal').classList.add('hidden');
-      render();
-    });
+    $('btn-to-refresh').addEventListener('click', () => executeTimeoutModalAction('refresh'));
+    $('btn-to-keep').addEventListener('click', () => executeTimeoutModalAction('keep'));
 
     // Privacy Shield
     $('btn-privacy-reveal').addEventListener('click', () => {
@@ -1435,23 +2523,56 @@
 
     // Game Over buttons
     $('btn-rematch').addEventListener('click', () => {
+      if (state && state.mode === 'online' && ONL && ONL.isActive()) {
+        if (ONL.getRole() === 'spectator') return;
+        const room = ONL.getRoom();
+        const cfg = {
+          mode: 'online',
+          homeTeamId: room.home_team_id,
+          awayTeamId: room.away_team_id,
+          homeName: room.home_name,
+          awayName: room.away_name,
+          optRules: room.opt_rules || {},
+        };
+        const fresh = E.createInitialState(cfg);
+        ONL.startMatch(fresh).then(() => enterOnlineGame(fresh)).catch(err => showOnlineError(err.message));
+        return;
+      }
       if (lastConfig) startGame(lastConfig);
     });
     $('btn-go-menu').addEventListener('click', () => {
       S.playClick();
       $('gameover-modal').classList.add('hidden');
+      if (state && state.mode === 'online' && ONL && ONL.isActive()) {
+        ONL.leaveRoom().catch(() => {});
+      }
       clearBotTimer();
       state = null;
+      applyTeamThemes(null);
+      $('tv-broadcast-bar').classList.add('hidden');
+      $('game-screen').classList.remove('tv-spectator-mode');
       showScreen('menu-screen');
     });
 
-    // Close modals with Escape
+    // Close modals with Escape (close topmost first)
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
-        ['playbook-modal', 'rules-modal', 'timeout-modal', 'online-modal', 'dice-inspector-modal'].forEach(id => {
+        if (!$('dice-inspector-modal').classList.contains('hidden')) {
+          $('dice-inspector-modal').classList.add('hidden');
+          stopAutoSpin();
+          return;
+        }
+        if (!$('dice-compare-modal').classList.contains('hidden')) {
+          $('dice-compare-modal').classList.add('hidden');
+          return;
+        }
+        if (!$('opt-rules-modal').classList.contains('hidden')) {
+          $('opt-rules-modal').classList.add('hidden');
+          return;
+        }
+        ['playbook-modal', 'rules-modal', 'timeout-modal', 'online-modal', 'team-select-modal'].forEach(id => {
           $(id).classList.add('hidden');
         });
-        stopAutoSpin();
       }
     });
   }
@@ -1573,48 +2694,111 @@
     });
   }
 
+  function populateInspectorTeamSelect() {
+    const sel = $('di-team-select');
+    if (!sel) return;
+    sel.innerHTML = '';
+
+    const defOpt = document.createElement('option');
+    defOpt.value = 'DEFAULT';
+    defOpt.textContent = '⭐ Default (Dados oficiales base · OVR 80)';
+    sel.appendChild(defOpt);
+
+    if (state && state.teamProfiles) {
+      const hp = state.teamProfiles.home;
+      const ap = state.teamProfiles.away;
+      if (hp.id !== 'DEFAULT' || ap.id !== 'DEFAULT') {
+        const g = document.createElement('optgroup');
+        g.label = 'Partida actual';
+        [hp, ap].forEach((p, idx) => {
+          if (p.id === 'DEFAULT') return;
+          const o = document.createElement('option');
+          o.value = p.id;
+          o.textContent = `${idx === 0 ? 'HOME' : 'AWAY'}: ${p.city} ${p.name} (OVR ${p.ratings.ovr})`;
+          g.appendChild(o);
+        });
+        if (g.children.length) sel.appendChild(g);
+      }
+    }
+
+    NFL_DIVISIONS.forEach(div => {
+      const grp = document.createElement('optgroup');
+      grp.label = div;
+      NFL_TEAMS.filter(t => t.division === div).forEach(t => {
+        const o = document.createElement('option');
+        o.value = t.id;
+        o.textContent = `${t.abbr} — ${t.city} ${t.name} (OVR ${t.ratings.ovr})`;
+        grp.appendChild(o);
+      });
+      sel.appendChild(grp);
+    });
+
+    sel.value = inspectorTeamId;
+  }
+
   function selectInspectorDie(dieId) {
     inspectorDieId = dieId;
     inspectorFaceIdx = 0;
     const def = DICE_DEFS[dieId];
+    const team = getTeamById(inspectorTeamId);
+    const isTeamDie = TEAM_DICE_IDS.includes(dieId);
+    const faces = getTeamDieFaces(inspectorTeamId, dieId);
     const info = DICE_INFO[dieId] || { cat: 'Dado', desc: '' };
 
     renderInspectorStrip();
-    $('di-name').textContent = def.name.startsWith('Dado') ? def.name : `Dado ${def.name}`;
-    $('di-category').textContent = info.cat;
-    $('di-desc').textContent = info.desc;
+    const ratingsEl = $('di-team-ratings');
+    if (ratingsEl) {
+      ratingsEl.innerHTML = `
+        <span class="di-rt-pill">OVR <b>${team.ratings.ovr}</b></span>
+        <span class="di-rt-pill st-def">DEF <b>${team.ratings.def}</b></span>
+        <span class="di-rt-pill st-run">RUN <b>${team.ratings.run}</b></span>
+        <span class="di-rt-pill st-pass">PASS <b>${team.ratings.pass}</b></span>
+      `;
+    }
+
+    const baseTitle = def.name.startsWith('Dado') ? def.name : `Dado ${def.name}`;
+    $('di-name').textContent = isTeamDie && team.id !== 'DEFAULT' ? `${baseTitle} (${team.abbr})` : baseTitle;
+    $('di-category').textContent = isTeamDie ? info.cat : `${info.cat} · Fijo`;
+    $('di-desc').textContent = isTeamDie
+      ? info.desc
+      : `${info.desc} (Igual para todos los equipos NFL).`;
 
     // Update 6 cube faces
     const cube = $('cube-3d');
     cube.querySelectorAll('.cube-face').forEach((faceEl, idx) => {
       faceEl.className = `cube-face ${['face-front', 'face-right', 'face-back', 'face-left', 'face-top', 'face-bottom'][idx]} ${def.cssClass}`;
-      faceEl.innerHTML = formatDieFaceValue(dieId, def.faces[idx]);
+      faceEl.innerHTML = formatDieFaceValue(dieId, faces[idx]);
     });
 
-    // Stats pills
+    // Stats pills (with delta vs Default base!)
     const statsEl = $('di-stats');
     if (def.kind === 'yardage' || def.kind === 'defense') {
-      const sum = def.faces.reduce((a, b) => a + b, 0);
-      const avg = (sum / def.faces.length).toFixed(2);
-      const min = Math.min(...def.faces);
-      const max = Math.max(...def.faces);
+      const avgNum = faces.reduce((a, b) => a + b, 0) / faces.length;
+      const baseAvgNum = def.faces.reduce((a, b) => a + b, 0) / def.faces.length;
+      const delta = avgNum - baseAvgNum;
+      const deltaText = Math.abs(delta) < 0.01
+        ? 'Estándar'
+        : `${delta > 0 ? '+' : ''}${delta.toFixed(2)} vs base`;
+      const avg = avgNum.toFixed(2);
+      const min = Math.min(...faces);
+      const max = Math.max(...faces);
       statsEl.innerHTML = `
-        <div class="di-stat-pill"><span>Media</span><strong>${avg >= 0 ? '+' : ''}${avg} yds</strong></div>
-        <div class="di-stat-pill"><span>Mínimo</span><strong>${min} yds</strong></div>
-        <div class="di-stat-pill"><span>Máximo</span><strong>${max >= 0 ? '+' : ''}${max} yds</strong></div>
+        <div class="di-stat-pill"><span>Media</span><strong>${avgNum >= 0 ? '+' : ''}${avg} yds</strong></div>
+        <div class="di-stat-pill"><span>Rango</span><strong>${min} a ${max}</strong></div>
+        <div class="di-stat-pill"><span>Vs Default</span><strong>${deltaText}</strong></div>
       `;
     } else {
       statsEl.innerHTML = `
-        <div class="di-stat-pill"><span>Tipo</span><strong>Dado Especial</strong></div>
+        <div class="di-stat-pill"><span>Tipo</span><strong>Dado de Juego</strong></div>
         <div class="di-stat-pill"><span>Caras</span><strong>6 símbolos</strong></div>
-        <div class="di-stat-pill"><span>Prob./cara</span><strong>16.7%</strong></div>
+        <div class="di-stat-pill"><span>Expansión</span><strong>No cambia</strong></div>
       `;
     }
 
     // 6 clickable face buttons
     const grid = $('di-faces-grid');
     grid.innerHTML = '';
-    def.faces.forEach((val, idx) => {
+    faces.forEach((val, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'di-face-btn' + (idx === 0 ? ' active' : '');
@@ -1638,12 +2822,25 @@
     applyCubeTransform(true);
   }
 
-  function openDiceInspector(dieId = 'R') {
+  function openDiceInspector(dieId = 'R', forcedTeamId = null) {
+    if (forcedTeamId) {
+      inspectorTeamId = forcedTeamId;
+    } else if (state && state.teamProfiles) {
+      inspectorTeamId = state.teamProfiles[state.offenseTeam].id;
+    } else {
+      inspectorTeamId = 'DEFAULT';
+    }
+    populateInspectorTeamSelect();
     selectInspectorDie(dieId);
     $('dice-inspector-modal').classList.remove('hidden');
   }
 
   function initDiceInspectorControls() {
+    $('di-team-select').addEventListener('change', e => {
+      S.playClick();
+      inspectorTeamId = e.target.value;
+      selectInspectorDie(inspectorDieId);
+    });
     const stage = $('cube-stage');
     stage.addEventListener('pointerdown', e => {
       cubeDragging = true;
@@ -1678,12 +2875,402 @@
     $('btn-menu-sound').textContent = muted ? '🔇 Sonido: OFF' : '🔊 Sonido: ON';
   }
 
+  // ---- Online Multiplayer Hub & Live Match Logic ----
+  function showOnlineView(viewName) {
+    ['hub', 'create', 'room'].forEach(v => {
+      $(`onl-view-${v}`).classList.toggle('hidden', v !== viewName);
+    });
+    clearOnlineError();
+  }
+
+  function showOnlineError(msg) {
+    const el = $('onl-error-msg');
+    if (!el) return;
+    el.textContent = msg || 'Error de conexión.';
+    el.classList.remove('hidden');
+  }
+
+  function clearOnlineError() {
+    const el = $('onl-error-msg');
+    if (el) el.classList.add('hidden');
+  }
+
+  function enterOnlineGame(gameState) {
+    selectedHandCardUid = null;
+    clearBotTimer();
+    $('online-modal').classList.add('hidden');
+    $('team-select-modal').classList.add('hidden');
+    $('gameover-modal').classList.add('hidden');
+    $('play-log').classList.add('hidden');
+    state = gameState;
+    applyTeamThemes(state);
+    showScreen('game-screen');
+    S.playHorn();
+    render();
+  }
+
+  function openOnlineHub(prefillCode = null) {
+    $('onl-nick-input').value = ONL.getNickname() === 'JUGADOR' ? '' : ONL.getNickname();
+    if (prefillCode) {
+      $('onl-join-code').value = prefillCode.toUpperCase();
+    }
+    if (ONL.isActive() && ONL.getRoom() && ONL.getRoom().status === 'lobby') {
+      showOnlineView('room');
+      renderOnlineLobby();
+    } else {
+      showOnlineView('hub');
+      refreshPublicRooms();
+    }
+    $('online-modal').classList.remove('hidden');
+  }
+
+  async function refreshPublicRooms() {
+    const listEl = $('onl-rooms-list');
+    listEl.innerHTML = `<div class="onl-empty">Cargando salas públicas...</div>`;
+    try {
+      const rooms = await ONL.listRooms();
+      if (!rooms.length) {
+        listEl.innerHTML = `<div class="onl-empty">No hay salas públicas abiertas ahora. ¡Crea la primera o únete por código!</div>`;
+        return;
+      }
+      listEl.innerHTML = '';
+      rooms.forEach(r => {
+        const players = (r.has_home ? 1 : 0) + (r.has_away ? 1 : 0);
+        const ruleCount = r.opt_rules ? Object.values(r.opt_rules).filter(Boolean).length : 0;
+        const item = document.createElement('div');
+        item.className = 'onl-room-item';
+        item.innerHTML = `
+          <div class="onl-ri-main">
+            <div class="onl-ri-title">
+              <strong>${r.name}</strong>
+              <span class="onl-ri-code">${r.code}</span>
+              ${r.has_password ? '<span class="onl-pill pill-lock">🔒 Clave</span>' : '<span class="onl-pill pill-open">Abierta</span>'}
+              <span class="onl-pill ${r.status === 'playing' ? 'pill-live' : 'pill-wait'}">${r.status === 'playing' ? '● En vivo' : 'Lobby'}</span>
+            </div>
+            <div class="onl-ri-sub">
+              <span>${r.home_name} (${r.home_team_id}) vs ${r.away_name} (${r.away_team_id})</span>
+              <span>· ${players}/2 jugadores</span>
+              <span>· ${r.teams_mode === 'nfl' ? 'NFL 32' : 'Default'}</span>
+              ${ruleCount ? `<span>· ${ruleCount} opc.</span>` : ''}
+            </div>
+          </div>
+          <div class="onl-ri-actions">
+            ${players < 2 && r.status === 'lobby' ? `<button type="button" class="btn btn-sm btn-primary" data-act="join">Entrar</button>` : ''}
+            <button type="button" class="btn btn-sm btn-outline" data-act="tv">📺 Ver TV</button>
+          </div>
+        `;
+        const joinBtn = item.querySelector('[data-act="join"]');
+        if (joinBtn) {
+          joinBtn.addEventListener('click', () => handleJoinRoomFlow(r.code, 'auto', r.has_password));
+        }
+        item.querySelector('[data-act="tv"]').addEventListener('click', () => handleJoinRoomFlow(r.code, 'spectator', r.has_password));
+        listEl.appendChild(item);
+      });
+    } catch (err) {
+      listEl.innerHTML = `<div class="onl-empty">No se pudieron cargar las salas: ${err.message}</div>`;
+    }
+  }
+
+  async function handleJoinRoomFlow(code, role, hasPassword = false) {
+    clearOnlineError();
+    let pw = $('onl-join-pass').value || '';
+    if (hasPassword && !pw) {
+      const entered = window.prompt(`La sala ${code} tiene contraseña:`);
+      if (entered === null) return;
+      pw = entered;
+    }
+    try {
+      const nick = $('onl-nick-input').value.trim() || ONL.getNickname();
+      const res = await ONL.joinRoom(code, { playerName: nick, role, password: pw });
+      if (res.game_state && res.room.status === 'playing') {
+        enterOnlineGame(res.game_state);
+      } else {
+        showOnlineView('room');
+        renderOnlineLobby();
+      }
+    } catch (err) {
+      if (err.needsPassword) {
+        const entered = window.prompt(`Contraseña requerida para entrar en ${code}:`);
+        if (entered !== null) {
+          $('onl-join-pass').value = entered;
+          return handleJoinRoomFlow(code, role, false);
+        }
+      }
+      showOnlineError(err.message);
+    }
+  }
+
+  function renderOnlineLobby() {
+    const room = ONL.getRoom();
+    if (!room) return;
+    const pres = ONL.getPresence();
+    const myRole = ONL.getRole();
+    const amHost = ONL.isHost();
+
+    $('onl-room-code-big').textContent = room.code;
+    $('onl-room-badges').innerHTML = `
+      <span class="onl-pill ${room.is_public ? 'pill-open' : 'pill-priv'}">${room.is_public ? 'Pública' : 'Privada'}</span>
+      ${room.has_password ? '<span class="onl-pill pill-lock">🔒 Con clave</span>' : '<span class="onl-pill pill-open">Sin clave</span>'}
+      <span class="onl-pill pill-wait">${room.teams_mode === 'nfl' ? 'Equipos NFL' : 'Dados Default'}</span>
+    `;
+    const specN = pres.spectators || 0;
+    $('onl-room-presence').textContent = `👁 ${specN} ${specN === 1 ? 'espectador (TV)' : 'espectadores (TV)'}`;
+
+    ['home', 'away'].forEach(slot => {
+      const el = $(`onl-seat-${slot}`);
+      const filled = slot === 'home' ? room.has_home : room.has_away;
+      const online = slot === 'home' ? pres.homeOnline : pres.awayOnline;
+      const pName = slot === 'home' ? room.home_name : room.away_name;
+      const team = getTeamById(slot === 'home' ? room.home_team_id : room.away_team_id);
+      const isMine = myRole === slot;
+      const canEditTeam = room.teams_mode === 'nfl' && (isMine || amHost);
+
+      el.classList.toggle('is-mine', isMine);
+      el.style.setProperty('--slot-accent', team.colors.primary);
+      el.innerHTML = `
+        <div class="onl-seat-top">
+          <span class="ts-slot-badge">${slot.toUpperCase()} ${isMine ? '(TÚ)' : ''}</span>
+          <span class="onl-dot ${filled && online ? 'dot-on' : filled ? 'dot-idle' : 'dot-off'}">
+            ${filled ? (online ? '● Online' : '○ Ocupado') : 'Libre'}
+          </span>
+        </div>
+        <strong class="onl-seat-player">${filled ? pName : 'Esperando jugador...'}</strong>
+        <div class="onl-seat-team">
+          <span class="ts-swatch" style="background:${team.colors.primary};border-color:${team.colors.secondary}"></span>
+          <span>${team.city} ${team.name}</span>
+          <b class="onl-seat-ovr">OVR ${team.ratings.ovr}</b>
+        </div>
+        <div class="onl-seat-rt">DEF ${team.ratings.def} · RUN ${team.ratings.run} · PASS ${team.ratings.pass}</div>
+        <div class="onl-seat-btns">
+          ${!filled && !isMine ? `<button type="button" class="btn btn-sm btn-primary" data-claim="${slot}">Sentarme aquí</button>` : ''}
+          ${canEditTeam ? `<button type="button" class="btn btn-sm btn-outline" data-pick="${slot}">🏈 Elegir NFL</button>` : ''}
+        </div>
+      `;
+
+      const claimBtn = el.querySelector('[data-claim]');
+      if (claimBtn) {
+        claimBtn.addEventListener('click', () => {
+          S.playClick();
+          ONL.updateLobby({ claim_role: slot }).then(() => renderOnlineLobby()).catch(err => showOnlineError(err.message));
+        });
+      }
+      const pickBtn = el.querySelector('[data-pick]');
+      if (pickBtn) {
+        pickBtn.addEventListener('click', () => {
+          S.playClick();
+          onlinePickSlot = slot;
+          tsState.homeTeamId = room.home_team_id === 'DEFAULT' ? 'KC' : room.home_team_id;
+          tsState.awayTeamId = room.away_team_id === 'DEFAULT' ? 'PHI' : room.away_team_id;
+          openTeamSelector({ mode: 'online_pick', humanTeam: slot });
+          tsState.activeSlot = slot;
+          renderTeamSelector();
+        });
+      }
+    });
+
+    // Room optional rules display (editable by host)
+    const rOpts = room.opt_rules || {};
+    const rulesMeta = [
+      ['turnovers', 'Turnovers opc.'],
+      ['breakawayTD', '3 Breakaways = TD'],
+      ['squibKick', 'Squib Kick'],
+      ['advancedBrokenPlays', 'X carrera = -3'],
+      ['d20SpecialTeams', 'KO/Punt d20'],
+    ];
+    const sEl = $('onl-room-settings');
+    sEl.innerHTML = `<div class="onl-section-title">Reglas opcionales de la sala ${amHost ? '(tú las controlas)' : ''}</div>` +
+      `<div class="onl-opt-grid">${rulesMeta.map(([k, lbl]) =>
+        `<label class="onl-chk"><input type="checkbox" data-rkey="${k}" ${rOpts[k] ? 'checked' : ''} ${amHost ? '' : 'disabled'} /> ${lbl}</label>`
+      ).join('')}</div>`;
+    if (amHost) {
+      sEl.querySelectorAll('input[data-rkey]').forEach(chk => {
+        chk.addEventListener('change', () => {
+          const nextRules = { ...(room.opt_rules || {}), [chk.dataset.rkey]: chk.checked };
+          ONL.updateLobby({ opt_rules: nextRules }).then(() => renderOnlineLobby()).catch(err => showOnlineError(err.message));
+        });
+      });
+    }
+
+    $('btn-onl-become-spec').classList.toggle('hidden', myRole === 'spectator');
+    const canStart = room.has_home && room.has_away && (amHost || myRole === 'home' || myRole === 'away');
+    $('btn-onl-room-start').disabled = !canStart;
+    $('btn-onl-room-start').textContent = (room.has_home && room.has_away)
+      ? '🏈 INICIAR PARTIDO'
+      : 'Esperando a los 2 jugadores...';
+  }
+
+  function copyShareLink() {
+    const url = ONL.buildShareUrl();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => {
+        alert(`Enlace copiado para móvil o TV:\n${url}`);
+      }).catch(() => window.prompt('Copia este enlace:', url));
+    } else {
+      window.prompt('Copia este enlace:', url);
+    }
+  }
+
+  function bindOnlineHubEvents() {
+    ONL.setHandlers({
+      onLobbyUpdate: () => {
+        if (!$('online-modal').classList.contains('hidden') && !$('onl-view-room').classList.contains('hidden')) {
+          renderOnlineLobby();
+        }
+      },
+      onMatchStart: (gameState) => {
+        enterOnlineGame(gameState);
+      },
+      onRemoteState: (newState) => {
+        const prevRollKey = state && state.lastRolls ? JSON.stringify(state.lastRolls) : '';
+        const nextRollKey = newState && newState.lastRolls ? JSON.stringify(newState.lastRolls) : '';
+        const prevTs = state && state.callout ? state.callout.ts : 0;
+        const nextTs = newState && newState.callout ? newState.callout.ts : 0;
+        const rolledNow = nextRollKey !== prevRollKey && newState.lastRolls && newState.lastRolls.length > 0;
+
+        state = newState;
+        if (rolledNow) {
+          S.playDiceRoll();
+          rollingAnimActive = true;
+        }
+        render();
+        if (nextTs && nextTs !== prevTs) {
+          playSoundForLastEvent();
+        }
+        rollingAnimActive = false;
+      },
+      onPresence: () => {
+        updateOnlineBroadcastBar();
+        if (!$('online-modal').classList.contains('hidden') && !$('onl-view-room').classList.contains('hidden')) {
+          renderOnlineLobby();
+        }
+      },
+    });
+
+    $('onl-nick-input').addEventListener('change', e => ONL.setNickname(e.target.value));
+    $('btn-onl-refresh-rooms').addEventListener('click', () => { S.playClick(); refreshPublicRooms(); });
+    $('btn-onl-goto-create').addEventListener('click', () => {
+      S.playClick();
+      $('onl-opt-turnovers').checked = !!optRules.turnovers;
+      $('onl-opt-breakaway-td').checked = !!optRules.breakawayTD;
+      $('onl-opt-squib-kick').checked = !!optRules.squibKick;
+      $('onl-opt-adv-broken').checked = !!optRules.advancedBrokenPlays;
+      $('onl-opt-d20-st').checked = !!optRules.d20SpecialTeams;
+      showOnlineView('create');
+    });
+    $('btn-onl-back-hub').addEventListener('click', () => { S.playClick(); showOnlineView('hub'); refreshPublicRooms(); });
+
+    $('btn-onl-join-code').addEventListener('click', () => {
+      S.playClick();
+      const code = $('onl-join-code').value.trim().toUpperCase();
+      const role = $('onl-join-role').value;
+      handleJoinRoomFlow(code, role, false);
+    });
+
+    $('btn-onl-create-submit').addEventListener('click', async () => {
+      S.playClick();
+      clearOnlineError();
+      const vis = $('onl-create-visibility').querySelector('.seg-btn.active').dataset.value;
+      const tMode = $('onl-create-teams').querySelector('.seg-btn.active').dataset.value;
+      const roomOptRules = {
+        turnovers: $('onl-opt-turnovers').checked,
+        breakawayTD: $('onl-opt-breakaway-td').checked,
+        squibKick: $('onl-opt-squib-kick').checked,
+        advancedBrokenPlays: $('onl-opt-adv-broken').checked,
+        d20SpecialTeams: $('onl-opt-d20-st').checked,
+      };
+      try {
+        await ONL.createRoom({
+          roomName: $('onl-create-name').value.trim() || 'Sala 1st & Goal',
+          creatorName: $('onl-nick-input').value.trim() || ONL.getNickname(),
+          role: $('onl-create-role').value,
+          isPublic: vis === 'public',
+          password: $('onl-create-pass').value,
+          teamsMode: tMode,
+          optRules: roomOptRules,
+        });
+        showOnlineView('room');
+        renderOnlineLobby();
+      } catch (err) {
+        showOnlineError(err.message);
+      }
+    });
+
+    $('btn-onl-room-copy').addEventListener('click', () => { S.playClick(); copyShareLink(); });
+    $('btn-onl-copy-link').addEventListener('click', () => { S.playClick(); copyShareLink(); });
+
+    $('btn-onl-become-spec').addEventListener('click', () => {
+      S.playClick();
+      ONL.updateLobby({ claim_role: 'spectator' }).then(() => renderOnlineLobby()).catch(err => showOnlineError(err.message));
+    });
+
+    $('btn-onl-room-leave').addEventListener('click', async () => {
+      S.playClick();
+      await ONL.leaveRoom();
+      showOnlineView('hub');
+      refreshPublicRooms();
+    });
+
+    $('btn-onl-room-start').addEventListener('click', async () => {
+      S.playClick();
+      clearOnlineError();
+      const room = ONL.getRoom();
+      if (!room) return;
+      try {
+        const cfg = {
+          mode: 'online',
+          homeTeamId: room.home_team_id,
+          awayTeamId: room.away_team_id,
+          homeName: room.home_name,
+          awayName: room.away_name,
+          optRules: room.opt_rules || {},
+        };
+        const initialState = E.createInitialState(cfg);
+        await ONL.startMatch(initialState);
+        enterOnlineGame(initialState);
+      } catch (err) {
+        showOnlineError(err.message);
+      }
+    });
+
+    $('btn-onl-fullscreen').addEventListener('click', () => {
+      S.playClick();
+      const el = document.documentElement;
+      if (!document.fullscreenElement) {
+        el.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    });
+
+    $('btn-onl-leave').addEventListener('click', async () => {
+      S.playClick();
+      await ONL.leaveRoom();
+      clearBotTimer();
+      state = null;
+      applyTeamThemes(null);
+      $('tv-broadcast-bar').classList.add('hidden');
+      $('game-screen').classList.remove('tv-spectator-mode');
+      showScreen('menu-screen');
+    });
+  }
+
   // ---- Boot ----
   function init() {
     buildYardLines();
     buildLedDigits();
     bindEvents();
+    updateOptRulesBadges();
     updateSoundButtons(S.isMuted());
+
+    // Auto-open Online Hub when opening a shared room link (?room=CODE)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rc = params.get('room');
+      if (rc) {
+        pendingOnlineCodeForJoin = rc.toUpperCase().slice(0, 6);
+        openOnlineHub(pendingOnlineCodeForJoin);
+      }
+    } catch (_) {}
     // Expose clean API for TutorialManager
     window.GameUI = {
       startTutorialState(cfg) {
