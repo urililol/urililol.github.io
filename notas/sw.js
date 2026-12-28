@@ -1,28 +1,38 @@
 /**
  * UniNotas — Network-First Service Worker for Offline Read-Only Access
- * Online: always serves fresh files from GitHub Pages & updates cache.
+ * Online: revalidates fresh files from GitHub Pages (cache: 'no-cache') & updates cache.
  * Offline: falls back to cached static app shell so the device's offline copy opens cleanly.
  * Never caches Firebase Auth / Firestore requests (cloud always stays live).
  */
-const CACHE_NAME = 'uninotas-shell-v5';
+const CACHE_NAME = 'uninotas-shell-v6';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './favicon.svg',
-  './styles.css',
-  './js/firebase-config.js',
-  './js/defaultData.js',
-  './js/engine.js',
-  './js/charts.js',
-  './js/excel-importer.js',
-  './js/firebase-service.js',
-  './js/app.js'
+  './favicon.svg?v=5',
+  './styles.css?v=5',
+  './js/firebase-config.js?v=5',
+  './js/defaultData.js?v=5',
+  './js/engine.js?v=5',
+  './js/charts.js?v=5',
+  './js/excel-importer.js?v=5',
+  './js/firebase-service.js?v=5',
+  './js/app.js?v=5'
 ];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(function (cache) { return cache.addAll(SHELL_ASSETS); })
+      .then(function (cache) {
+        return Promise.all(
+          SHELL_ASSETS.map(function (asset) {
+            return fetch(asset, { cache: 'no-cache' })
+              .then(function (res) {
+                if (res && res.status === 200) return cache.put(asset, res);
+              })
+              .catch(function () {});
+          })
+        );
+      })
       .then(function () { return self.skipWaiting(); })
       .catch(function () { return self.skipWaiting(); })
   );
@@ -47,11 +57,12 @@ self.addEventListener('fetch', function (event) {
   if (req.method !== 'GET') return;
 
   var url = new URL(req.url);
-  // Only handle same-origin static files without query params; never intercept Firebase / Google APIs
-  if (url.origin !== self.location.origin || url.search) return;
+  // Only handle same-origin static files (empty query or ?v= cache-buster); never intercept Firebase / Google APIs
+  if (url.origin !== self.location.origin) return;
+  if (url.search && !/^\?v=[a-zA-Z0-9._-]+$/.test(url.search)) return;
 
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then(function (res) {
         if (res && res.status === 200 && res.type === 'basic') {
           var copy = res.clone();
