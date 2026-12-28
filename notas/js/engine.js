@@ -7,6 +7,8 @@
 (function (global) {
   'use strict';
 
+  const MAX_TREE_DEPTH = 10;
+
   function isNum(v) {
     return typeof v === 'number' && !isNaN(v) && isFinite(v);
   }
@@ -18,14 +20,17 @@
   /**
    * Collect all leaf nodes in a subject's item tree (with breadcrumb path).
    */
-  function collectLeaves(items, path) {
+  function collectLeaves(items, path, depth) {
     const out = [];
+    const d = depth || 0;
+    if (!Array.isArray(items) || d > MAX_TREE_DEPTH) return out;
     const prefix = path || [];
     for (let i = 0; i < items.length; i++) {
       const n = items[i];
+      if (!n || typeof n !== 'object') continue;
       const nextPath = prefix.concat([n.name]);
-      if (n.children && n.children.length > 0) {
-        out.push.apply(out, collectLeaves(n.children, nextPath));
+      if (n.children && n.children.length > 0 && d < MAX_TREE_DEPTH) {
+        out.push.apply(out, collectLeaves(n.children, nextPath, d + 1));
       } else {
         out.push({ node: n, path: nextPath, label: nextPath.join(' › ') });
       }
@@ -36,15 +41,18 @@
   /**
    * Collect all nodes (groups + leaves) flat list for dropdown selectors (e.g. liftRule source).
    */
-  function collectAllNodes(items, path) {
+  function collectAllNodes(items, path, depth) {
     const out = [];
+    const d = depth || 0;
+    if (!Array.isArray(items) || d > MAX_TREE_DEPTH) return out;
     const prefix = path || [];
     for (let i = 0; i < items.length; i++) {
       const n = items[i];
+      if (!n || typeof n !== 'object') continue;
       const nextPath = prefix.concat([n.name]);
       out.push({ node: n, label: nextPath.join(' › ') });
-      if (n.children && n.children.length > 0) {
-        out.push.apply(out, collectAllNodes(n.children, nextPath));
+      if (n.children && n.children.length > 0 && d < MAX_TREE_DEPTH) {
+        out.push.apply(out, collectAllNodes(n.children, nextPath, d + 1));
       }
     }
     return out;
@@ -53,14 +61,17 @@
   /**
    * Find a node and its parent container array by id.
    */
-  function findNodeRef(items, targetId, parentNode) {
+  function findNodeRef(items, targetId, parentNode, depth) {
+    const d = depth || 0;
+    if (!Array.isArray(items) || d > MAX_TREE_DEPTH) return null;
     for (let i = 0; i < items.length; i++) {
       const n = items[i];
+      if (!n || typeof n !== 'object') continue;
       if (n.id === targetId) {
         return { node: n, list: items, index: i, parent: parentNode || null };
       }
-      if (n.children && n.children.length > 0) {
-        const found = findNodeRef(n.children, targetId, n);
+      if (n.children && n.children.length > 0 && d < MAX_TREE_DEPTH) {
+        const found = findNodeRef(n.children, targetId, n, d + 1);
         if (found) return found;
       }
     }
@@ -86,7 +97,8 @@
       return isNum(baseScore) ? baseScore : recScore;
     }
 
-    function evalContainer(children, mode, averageEmptyAsZero, passMap, isSecondPass) {
+    function evalContainer(children, mode, averageEmptyAsZero, passMap, isSecondPass, depth) {
+      const d = depth || 0;
       let regularWeightSum = 0;
       let bonusWeightSum = 0;
       let gradedCount = 0;
@@ -99,9 +111,14 @@
       let anyChildExpected = false;
       let missingRegularCount = 0;
 
+      if (!Array.isArray(children) || d > MAX_TREE_DEPTH) {
+        return { score: null, regularWeightSum: 0, bonusWeightSum: 0, gradedCount: 0, totalRegularCount: 0, hasAnyGraded: false, isDefinitive: false, hasExpected: false, missingRegularCount: 0 };
+      }
+
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
-        const childScore = evalNode(child, passMap, isSecondPass);
+        if (!child || typeof child !== 'object') continue;
+        const childScore = evalNode(child, passMap, isSecondPass, d);
         const w = isNum(child.weight) ? child.weight : 0;
 
         if (isSecondPass && nodeMeta[child.id]) {
@@ -199,11 +216,12 @@
       };
     }
 
-    function evalNode(n, passMap, isSecondPass) {
+    function evalNode(n, passMap, isSecondPass, depth) {
+      const d = depth || 0;
       let score = null;
       let lifted = false;
       let containerInfo = null;
-      const isGroup = Boolean(n.children && n.children.length > 0);
+      const isGroup = Boolean(n.children && n.children.length > 0 && d < MAX_TREE_DEPTH);
 
       if (isGroup) {
         containerInfo = evalContainer(
@@ -211,7 +229,8 @@
           n.calcMode || 'weighted',
           Boolean(n.averageEmptyAsZero),
           passMap,
-          isSecondPass
+          isSecondPass,
+          d + 1
         );
         score = containerInfo.score;
       } else {

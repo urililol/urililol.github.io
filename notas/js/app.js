@@ -12,6 +12,9 @@
 
   var STORAGE_KEY = 'uninotas_state_v1';
   var THEME_KEY = 'uninotas_theme_v1';
+  var OFFLINE_CACHE_KEY = 'uninotas_offline_cache_v1';
+  var DATED_SNAPSHOTS_KEY = 'uninotas_dated_snapshots_v1';
+  var MAX_DATED_SNAPSHOTS = 14;
   var Engine = global.UniEngine;
   var Charts = global.UniCharts;
   var DefaultData = global.UniDefaultData;
@@ -26,7 +29,7 @@
   var finalsBoxExpandedOverride = {}; // { [quarterId]: boolean }
   var highlightSubjectId = null;
 
-  // Cloud / Firebase session state
+  // Cloud / Firebase session & Offline Read-Only state
   var cloudActive = false;
   var cloudUser = null;
   var cloudProfile = null;
@@ -34,6 +37,9 @@
   var cloudSaveTimer = null;
   var adminBadgeCounts = { pendingUsers: 0, openBugs: 0 };
   var authFormTab = 'login'; // 'login' | 'request' | 'reset'
+  var offlineReadOnly = false;
+  var offlineCacheMeta = null;
+  var cloudCorruptedInfo = null;
 
   // Draft grade changes in Normal ("Solo Notas") mode — not persisted until user clicks "Guardar"
   var draftGrades = {}; // { [subjectId]: { [nodeId]: number|null, [nodeId+'__recu']: number|null } }
@@ -55,8 +61,39 @@
     return (prefix || 'id') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
   }
 
+  function safeJsonParse(raw) {
+    return JSON.parse(raw, function (key, value) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        return undefined;
+      }
+      return value;
+    });
+  }
+
+  function safeHex(val, fallback) {
+    if (typeof val === 'string') {
+      var trimmed = val.trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase();
+      if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+        return ('#' + trimmed[1] + trimmed[1] + trimmed[2] + trimmed[2] + trimmed[3] + trimmed[3]).toLowerCase();
+      }
+    }
+    return fallback !== undefined ? fallback : null;
+  }
+
+  function safeId(val, prefix) {
+    if (typeof val === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(val)) return val;
+    return uid(prefix || 'id');
+  }
+
+  function safeCssAttrVal(val) {
+    var s = String(val == null ? '' : val);
+    if (global.CSS && typeof global.CSS.escape === 'function') return global.CSS.escape(s);
+    return s.replace(/["'\\\[\]\(\):;.#]/g, '');
+  }
+
   function clone(obj) {
-    return JSON.parse(JSON.stringify(obj));
+    return safeJsonParse(JSON.stringify(obj));
   }
 
   function esc(str) {
@@ -119,12 +156,9 @@
   }
 
   function parseHex(hex) {
-    if (!hex || typeof hex !== 'string') return { r: 79, g: 70, b: 229 };
-    var clean = hex.replace('#', '').trim();
-    if (clean.length === 3) {
-      clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
-    }
-    if (clean.length !== 6) return { r: 79, g: 70, b: 229 };
+    var valid = safeHex(hex, null);
+    if (!valid) return { r: 79, g: 70, b: 229 };
+    var clean = valid.slice(1);
     return {
       r: parseInt(clean.slice(0, 2), 16) || 0,
       g: parseInt(clean.slice(2, 4), 16) || 0,
@@ -145,7 +179,8 @@
    * Produces a high-contrast foreground color from any hex for pill text in light/dark themes.
    */
   function readableFg(hex) {
-    var c = parseHex(hex);
+    var safe = safeHex(hex, '#4f46e5');
+    var c = parseHex(safe);
     var lum = (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
     if (isDarkTheme()) {
       // Lighten dark hues so text pops on dark translucent bg
@@ -161,12 +196,24 @@
       var db = Math.round(c.b * 0.62);
       return 'rgb(' + dr + ',' + dg + ',' + db + ')';
     }
-    return hex;
+    return safe;
   }
 
   function getFinalsColors() {
     var def = DefaultData.getDefaultFinalsColors();
-    return Object.assign({}, def, (state && state.settings && state.settings.finalsColors) || {});
+    var src = (state && state.settings && state.settings.finalsColors) || {};
+    return {
+      achieved: safeHex(src.achieved, def.achieved),
+      compensable: safeHex(src.compensable, def.compensable),
+      easy: safeHex(src.easy, def.easy),
+      medium: safeHex(src.medium, def.medium),
+      hard: safeHex(src.hard, def.hard),
+      veryHard: safeHex(src.veryHard, def.veryHard),
+      impossible: safeHex(src.impossible, def.impossible),
+      easyMax: Engine.isNum(src.easyMax) ? Engine.clamp(src.easyMax, 0.5, 9.5) : def.easyMax,
+      mediumMax: Engine.isNum(src.mediumMax) ? Engine.clamp(src.mediumMax, 1, 9.5) : def.mediumMax,
+      hardMax: Engine.isNum(src.hardMax) ? Engine.clamp(src.hardMax, 1.5, 9.9) : def.hardMax
+    };
   }
 
   function pillStyleFromHex(hex) {
@@ -186,15 +233,160 @@
     return fc.veryHard;
   }
 
-  function migrateState(parsed) {
-    var def = DefaultData.getDefaultData();
-    if (!parsed.settings) parsed.settings = clone(def.settings);
-    if (!parsed.settings.finalsColors) {
-      parsed.settings.finalsColors = DefaultData.getDefaultFinalsColors();
-    } else {
-      parsed.settings.finalsColors = Object.assign(DefaultData.getDefaultFinalsColors(), parsed.settings.finalsColors);
+  function sanitizeNodeDeep(raw, validIds, depth, counter) {
+    if (!raw || typeof raw !== 'object' || depth > 8 || counter.n >= 220) return null;
+    counter.n += 1;
+    var nodeId = safeId(raw.id, 'n');
+    validIds[nodeId] = true;
+
+    var cleanChildren = [];
+    if (Array.isArray(raw.children) && depth < 8) {
+      for (var i = 0; i < raw.children.length && counter.n < 220; i++) {
+        var ch = sanitizeNodeDeep(raw.children[i], validIds, depth + 1, counter);
+        if (ch) cleanChildren.push(ch);
+      }
     }
 
+    var score = Engine.isNum(raw.score) ? Engine.clamp(raw.score, 0, 10) : null;
+    var recScore = Engine.isNum(raw.recoveryScore) ? Engine.clamp(raw.recoveryScore, 0, 10) : null;
+    var w = Engine.isNum(raw.weight) ? Engine.clamp(raw.weight, 0, 100) : 0;
+
+    return {
+      id: nodeId,
+      name: String(raw.name == null ? '' : raw.name).trim().slice(0, 120) || 'Evaluación',
+      weight: w,
+      score: cleanChildren.length > 0 ? null : score,
+      isFinal: Boolean(raw.isFinal),
+      isBonus: Boolean(raw.isBonus),
+      isExpected: Boolean(raw.isExpected) && cleanChildren.length === 0 && score !== null,
+      hasRecovery: Boolean(raw.hasRecovery) && cleanChildren.length === 0,
+      recoveryScore: (Boolean(raw.hasRecovery) && cleanChildren.length === 0) ? recScore : null,
+      liftRule: (raw.liftRule && typeof raw.liftRule === 'object') ? {
+        sourceNodeId: safeId(raw.liftRule.sourceNodeId, 'missing'),
+        triggerMin: Engine.isNum(raw.liftRule.triggerMin) ? Engine.clamp(raw.liftRule.triggerMin, 0, 10) : 5,
+        liftTo: Engine.isNum(raw.liftRule.liftTo) ? Engine.clamp(raw.liftRule.liftTo, 0, 10) : 5
+      } : null,
+      calcMode: raw.calcMode === 'average' ? 'average' : 'weighted',
+      averageEmptyAsZero: Boolean(raw.averageEmptyAsZero),
+      children: cleanChildren
+    };
+  }
+
+  function pruneBadLiftRefs(list, validIds) {
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i];
+      if (n.liftRule && (!validIds[n.liftRule.sourceNodeId] || n.liftRule.sourceNodeId === n.id)) {
+        n.liftRule = null;
+      }
+      if (n.children && n.children.length) pruneBadLiftRefs(n.children, validIds);
+    }
+  }
+
+  function sanitizeStateDeep(parsed) {
+    var def = DefaultData.getDefaultData();
+    var defFc = DefaultData.getDefaultFinalsColors();
+    var rs = (parsed && parsed.settings && typeof parsed.settings === 'object') ? parsed.settings : {};
+    var rfc = (rs.finalsColors && typeof rs.finalsColors === 'object') ? rs.finalsColors : {};
+
+    var passG = Engine.isNum(rs.passGrade) ? Engine.clamp(rs.passGrade, 1, 10) : 5.0;
+    var compG = Engine.isNum(rs.compMinGrade) ? Engine.clamp(rs.compMinGrade, 0, passG) : 4.0;
+
+    var cleanSettings = {
+      degreeName: String(rs.degreeName == null ? '' : rs.degreeName).trim().slice(0, 120) || def.settings.degreeName,
+      totalCredits: Engine.isNum(rs.totalCredits) ? Engine.clamp(Math.round(rs.totalCredits), 30, 500) : 240,
+      passGrade: passG,
+      compMinGrade: compG,
+      includeLastQuarterInGPA: Boolean(rs.includeLastQuarterInGPA),
+      phase1MaxComp: Engine.isNum(rs.phase1MaxComp) ? Engine.clamp(Math.round(rs.phase1MaxComp), 0, 20) : 2,
+      phase2MaxCompLow: Engine.isNum(rs.phase2MaxCompLow) ? Engine.clamp(Math.round(rs.phase2MaxCompLow), 0, 20) : 2,
+      phase2MaxCompHigh: Engine.isNum(rs.phase2MaxCompHigh) ? Engine.clamp(Math.round(rs.phase2MaxCompHigh), 0, 20) : 3,
+      phase2HighThreshold: Engine.isNum(rs.phase2HighThreshold) ? Engine.clamp(rs.phase2HighThreshold, 0, 10) : 5.5,
+      finalsColors: {
+        achieved: safeHex(rfc.achieved, defFc.achieved),
+        compensable: safeHex(rfc.compensable, defFc.compensable),
+        easy: safeHex(rfc.easy, defFc.easy),
+        medium: safeHex(rfc.medium, defFc.medium),
+        hard: safeHex(rfc.hard, defFc.hard),
+        veryHard: safeHex(rfc.veryHard, defFc.veryHard),
+        impossible: safeHex(rfc.impossible, defFc.impossible),
+        easyMax: Engine.isNum(rfc.easyMax) ? Engine.clamp(rfc.easyMax, 0.5, 9.5) : defFc.easyMax,
+        mediumMax: Engine.isNum(rfc.mediumMax) ? Engine.clamp(rfc.mediumMax, 1, 9.5) : defFc.mediumMax,
+        hardMax: Engine.isNum(rfc.hardMax) ? Engine.clamp(rfc.hardMax, 1.5, 9.9) : defFc.hardMax
+      }
+    };
+
+    var cleanExtras = [];
+    var rawExtras = Array.isArray(parsed && parsed.extraCredits) ? parsed.extraCredits.slice(0, 50) : [];
+    for (var ei = 0; ei < rawExtras.length; ei++) {
+      var ex = rawExtras[ei];
+      if (!ex || typeof ex !== 'object') continue;
+      var exName = String(ex.name == null ? '' : ex.name).trim().slice(0, 120);
+      if (exName && Engine.isNum(ex.credits) && ex.credits > 0 && ex.credits <= 60) {
+        cleanExtras.push({ id: safeId(ex.id, 'ec'), name: exName, credits: ex.credits });
+      }
+    }
+
+    var cleanQuarters = [];
+    var rawQ = Array.isArray(parsed && parsed.quarters) ? parsed.quarters.slice(0, 30) : [];
+    for (var qi = 0; qi < rawQ.length; qi++) {
+      var q = rawQ[qi];
+      if (!q || typeof q !== 'object') continue;
+      var cleanSubs = [];
+      var rawSubs = Array.isArray(q.subjects) ? q.subjects.slice(0, 40) : [];
+      for (var si = 0; si < rawSubs.length; si++) {
+        var sub = rawSubs[si];
+        if (!sub || typeof sub !== 'object') continue;
+        var validIds = {};
+        var counter = { n: 0 };
+        var cleanItems = [];
+        if (Array.isArray(sub.items)) {
+          for (var ii = 0; ii < sub.items.length && counter.n < 220; ii++) {
+            var sn = sanitizeNodeDeep(sub.items[ii], validIds, 0, counter);
+            if (sn) cleanItems.push(sn);
+          }
+        }
+        pruneBadLiftRefs(cleanItems, validIds);
+        cleanSubs.push({
+          id: safeId(sub.id, 'sub'),
+          name: String(sub.name == null ? '' : sub.name).trim().slice(0, 120) || ('Asignatura ' + (cleanSubs.length + 1)),
+          credits: Engine.isNum(sub.credits) && sub.credits > 0 ? Engine.clamp(sub.credits, 0.5, 60) : 6,
+          enrollments: Engine.isNum(sub.enrollments) ? Engine.clamp(Math.round(sub.enrollments), 1, 10) : 1,
+          compensated: Boolean(sub.compensated),
+          category: ['obligatoria', 'optativa', 'proyecto'].indexOf(sub.category) !== -1 ? sub.category : 'obligatoria',
+          difficultyColor: safeHex(sub.difficultyColor, null),
+          finalsRoundingMode: ['normal', 'ceil_dec', 'ceil_int', 'round_int'].indexOf(sub.finalsRoundingMode) !== -1 ? sub.finalsRoundingMode : 'normal',
+          sortByWeight: ['none', 'desc', 'asc'].indexOf(sub.sortByWeight) !== -1 ? sub.sortByWeight : 'none',
+          manualGrade: Engine.isNum(sub.manualGrade) ? Engine.clamp(sub.manualGrade, 0, 10) : null,
+          manualGradeNote: String(sub.manualGradeNote == null ? '' : sub.manualGradeNote).trim().slice(0, 200),
+          calcMode: sub.calcMode === 'average' ? 'average' : 'weighted',
+          averageEmptyAsZero: Boolean(sub.averageEmptyAsZero),
+          bonusPoints: Engine.isNum(sub.bonusPoints) ? Engine.clamp(sub.bonusPoints, 0, 5) : 0,
+          bonusActive: Boolean(sub.bonusActive),
+          items: cleanItems
+        });
+      }
+      cleanQuarters.push({
+        id: safeId(q.id, 'q'),
+        name: String(q.name == null ? '' : q.name).trim().slice(0, 60) || ('Q' + (cleanQuarters.length + 1)),
+        phase: q.phase === 2 ? 2 : 1,
+        subjects: cleanSubs
+      });
+    }
+
+    if (cleanQuarters.length === 0) {
+      cleanQuarters.push({ id: uid('q'), name: 'Q1', phase: 1, subjects: [] });
+    }
+
+    return {
+      version: 3,
+      settings: cleanSettings,
+      extraCredits: cleanExtras,
+      quarters: cleanQuarters
+    };
+  }
+
+  function migrateState(parsed) {
+    if (!parsed || typeof parsed !== 'object') return DefaultData.getDefaultData();
     // Backfill default Q3 difficulty colors if upgrading from v1
     if (!parsed.version || parsed.version < 2) {
       var defaultColors = {
@@ -224,7 +416,7 @@
       });
       parsed.version = 3;
     }
-    return parsed;
+    return sanitizeStateDeep(parsed);
   }
 
   function getStorageKey() {
@@ -238,7 +430,7 @@
     try {
       var saved = localStorage.getItem(keyOverride || getStorageKey());
       if (saved) {
-        var parsed = JSON.parse(saved);
+        var parsed = safeJsonParse(saved);
         if (parsed && Array.isArray(parsed.quarters) && parsed.settings) {
           return migrateState(parsed);
         }
@@ -392,17 +584,162 @@
     return { value: node.recoveryScore, isDraft: false, saved: node.recoveryScore };
   }
 
-  function computeCloudSummary() {
-    var ev = Engine.evaluateAll(state);
+  function computeCloudSummary(targetState) {
+    var ev = Engine.evaluateAll(targetState || state);
     return {
-      quartersCount: state.quarters ? state.quarters.length : 0,
+      quartersCount: (targetState || state).quarters ? (targetState || state).quarters.length : 0,
       subjectsCount: ev.totalSubjectsCount || 0,
       approvedCredits: ev.totalApprovedCredits || 0
     };
   }
 
+  function computeStateHash(str) {
+    var h = 5381;
+    for (var i = 0; i < str.length; i++) {
+      h = ((h << 5) + h) ^ str.charCodeAt(i);
+    }
+    return (h >>> 0).toString(36) + '_' + str.length;
+  }
+
+  function formatIsoDate(isoStr) {
+    if (!isoStr) return '—';
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' +
+      d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function readOfflineCache() {
+    try {
+      var raw = localStorage.getItem(OFFLINE_CACHE_KEY);
+      if (!raw) return null;
+      var parsed = safeJsonParse(raw);
+      if (!parsed || !parsed.state || !Array.isArray(parsed.state.quarters) || !parsed.state.settings) return null;
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function persistOfflineCache(stateObj, themeStr, profileObj, userObj) {
+    try {
+      var payload = {
+        uid: (userObj && userObj.uid) || (profileObj && profileObj.uid) || null,
+        email: (profileObj && profileObj.email) || (userObj && userObj.email) || '',
+        displayName: (profileObj && profileObj.displayName) || (userObj && userObj.displayName) || 'Estudiante',
+        role: (profileObj && profileObj.role) || 'user',
+        theme: themeStr === 'dark' ? 'dark' : 'light',
+        savedAt: new Date().toISOString(),
+        state: stateObj
+      };
+      localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(payload));
+      return payload;
+    } catch (e) {
+      console.warn('Could not persist offline device cache:', e);
+      return null;
+    }
+  }
+
+  function readDatedSnapshots() {
+    try {
+      var raw = localStorage.getItem(DATED_SNAPSHOTS_KEY);
+      if (!raw) return [];
+      var list = safeJsonParse(raw);
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeDatedSnapshots(list) {
+    var trimmed = list.slice();
+    while (trimmed.length > MAX_DATED_SNAPSHOTS) {
+      // Prefer pruning oldest auto 'cloud_sync' snapshots before 'offline' or 'manual' copies
+      var pruneIdx = -1;
+      for (var i = trimmed.length - 1; i >= 0; i--) {
+        if (trimmed[i].reason === 'cloud_sync') { pruneIdx = i; break; }
+      }
+      if (pruneIdx === -1) pruneIdx = trimmed.length - 1;
+      trimmed.splice(pruneIdx, 1);
+    }
+    for (var attempt = 0; attempt < 5; attempt++) {
+      try {
+        localStorage.setItem(DATED_SNAPSHOTS_KEY, JSON.stringify(trimmed));
+        return trimmed;
+      } catch (e) {
+        if (trimmed.length <= 1) break;
+        trimmed.pop();
+      }
+    }
+    return trimmed;
+  }
+
+  function saveDatedSnapshot(stateObj, themeStr, reason, metaExtra) {
+    try {
+      var serialized = JSON.stringify(stateObj);
+      var hash = computeStateHash(serialized);
+      var nowIso = new Date().toISOString();
+      var list = readDatedSnapshots();
+      var extra = metaExtra || {};
+      var snapUid = extra.uid || (cloudUser && cloudUser.uid) || (offlineCacheMeta && offlineCacheMeta.uid) || null;
+      var snapEmail = extra.email || (cloudProfile && cloudProfile.email) || (offlineCacheMeta && offlineCacheMeta.email) || '';
+      var srcDate = extra.sourceDate || nowIso;
+
+      if (reason === 'offline') {
+        var latestOffline = list.find(function (x) { return x.reason === 'offline'; });
+        if (latestOffline && latestOffline.stateHash === hash && latestOffline.sourceDate === srcDate) {
+          return latestOffline;
+        }
+      } else if (reason === 'cloud_sync') {
+        var latestCloud = list.find(function (x) { return x.reason === 'cloud_sync' && (!snapUid || x.uid === snapUid); });
+        if (latestCloud && latestCloud.stateHash === hash) {
+          return latestCloud;
+        }
+        if (latestCloud) {
+          var prevMs = new Date(latestCloud.savedAt).getTime();
+          var sameDay = String(latestCloud.savedAt || '').slice(0, 10) === nowIso.slice(0, 10);
+          if (sameDay && (Date.now() - prevMs) < 10 * 60 * 1000) {
+            return latestCloud;
+          }
+        }
+      }
+
+      var snap = {
+        id: uid('snap'),
+        savedAt: nowIso,
+        sourceDate: srcDate,
+        reason: reason || 'manual',
+        uid: snapUid,
+        email: snapEmail,
+        theme: themeStr === 'dark' ? 'dark' : 'light',
+        summary: computeCloudSummary(stateObj),
+        stateHash: hash,
+        state: clone(stateObj)
+      };
+
+      list.unshift(snap);
+      writeDatedSnapshots(list);
+      return snap;
+    } catch (e) {
+      console.warn('Could not save dated snapshot:', e);
+      return null;
+    }
+  }
+
+  function deleteDatedSnapshot(snapId) {
+    var list = readDatedSnapshots().filter(function (x) { return x.id !== snapId; });
+    writeDatedSnapshots(list);
+  }
+
+  function getVisibleSnapshots() {
+    var list = readDatedSnapshots();
+    var activeUid = (cloudUser && cloudUser.uid) || (offlineCacheMeta && offlineCacheMeta.uid) || null;
+    if (!activeUid) return list;
+    return list.filter(function (s) { return !s.uid || s.uid === activeUid; });
+  }
+
   function scheduleCloudSync(immediate) {
-    if (!cloudActive || !global.UniCloud) return;
+    if (!cloudActive || !global.UniCloud || offlineReadOnly) return;
     if (cloudSaveTimer) {
       clearTimeout(cloudSaveTimer);
       cloudSaveTimer = null;
@@ -412,9 +749,11 @@
 
     var runSync = function () {
       var theme = document.documentElement.getAttribute('data-theme') || 'light';
-      global.UniCloud.saveUserData(state, theme, computeCloudSummary())
+      global.UniCloud.saveUserData(state, theme, computeCloudSummary(state))
         .then(function () {
           cloudSyncState = 'synced';
+          persistOfflineCache(state, theme, cloudProfile, cloudUser);
+          saveDatedSnapshot(state, theme, 'cloud_sync');
           updateSaveStatusIndicator();
         })
         .catch(function (err) {
@@ -431,6 +770,10 @@
   function updateSaveStatusIndicator() {
     var el = document.getElementById('save-status');
     if (!el) return;
+    if (offlineReadOnly) {
+      el.innerHTML = '<span class="status-dot" style="background:var(--warning);box-shadow:0 0 0 3px var(--warning-bg);"></span><span style="color:var(--warning);font-weight:600;">📡 Sin conexión (Solo lectura)</span>';
+      return;
+    }
     var n = countDraftChanges();
     if (n > 0) {
       el.innerHTML = '<span class="status-dot" style="background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);"></span><span style="color:var(--accent);font-weight:600;">' + n + (n === 1 ? ' cambio sin guardar' : ' cambios sin guardar') + '</span>';
@@ -461,14 +804,19 @@
   }
 
   function saveState(immediateCloud) {
-    try {
-      localStorage.setItem(getStorageKey(), JSON.stringify(state));
-    } catch (e) {
-      console.warn('Could not save local state:', e);
+    if (offlineReadOnly) {
+      showToast('📡 Modo sin conexión (solo lectura): reconecta para guardar cambios.', 'warning');
+      return;
     }
     if (cloudActive) {
+      // Cloud is always the single source of truth when connected; offline cache updates after cloud confirms
       scheduleCloudSync(Boolean(immediateCloud));
     } else {
+      try {
+        localStorage.setItem(getStorageKey(), JSON.stringify(state));
+      } catch (e) {
+        console.warn('Could not save local state:', e);
+      }
       updateSaveStatusIndicator();
     }
   }
@@ -526,20 +874,11 @@
   function toggleTheme() {
     var cur = document.documentElement.getAttribute('data-theme') || 'light';
     applyTheme(cur === 'dark' ? 'light' : 'dark');
-    if (cloudActive) scheduleCloudSync(false);
+    if (cloudActive && !offlineReadOnly) scheduleCloudSync(false);
     render();
   }
 
-  function setAppMode(mode, forceSwitch) {
-    var nextMode = mode === 'edit' ? 'edit' : 'normal';
-    if (nextMode === 'edit' && !forceSwitch && countDraftChanges() > 0) {
-      openUnsavedDraftsModal();
-      return;
-    }
-
-    appMode = nextMode;
-    document.body.setAttribute('data-mode', appMode);
-
+  function updateLockControlsUI() {
     var lockIcon = document.getElementById('lock-icon-wrap');
     var lockTitle = document.getElementById('lock-title');
     var lockSub = document.getElementById('lock-sub');
@@ -548,6 +887,15 @@
 
     var unlockedSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
     var lockedSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+
+    if (offlineReadOnly) {
+      if (lockIcon) lockIcon.innerHTML = lockedSvg;
+      if (lockTitle) lockTitle.textContent = 'Solo lectura (Sin conexión)';
+      if (lockSub) lockSub.textContent = 'Reconecta a internet para editar';
+      if (fabIcon) fabIcon.textContent = '📡';
+      if (fabLabel) fabLabel.textContent = 'Solo lectura (offline)';
+      return;
+    }
 
     if (lockIcon) lockIcon.innerHTML = appMode === 'edit' ? unlockedSvg : lockedSvg;
     if (lockTitle) lockTitle.textContent = appMode === 'edit' ? 'Edición Desbloqueada' : 'Solo Notas (Bloqueado)';
@@ -559,7 +907,22 @@
     }
     if (fabIcon) fabIcon.textContent = appMode === 'edit' ? '🔓' : '🔒';
     if (fabLabel) fabLabel.textContent = appMode === 'edit' ? 'Edición desbloqueada' : 'Desbloquear edición';
+  }
 
+  function setAppMode(mode, forceSwitch) {
+    var nextMode = mode === 'edit' ? 'edit' : 'normal';
+    if (offlineReadOnly && nextMode === 'edit') {
+      showToast('📡 Sin conexión: solo lectura. Reconecta a la nube para editar.', 'warning');
+      return;
+    }
+    if (nextMode === 'edit' && !forceSwitch && countDraftChanges() > 0) {
+      openUnsavedDraftsModal();
+      return;
+    }
+
+    appMode = nextMode;
+    document.body.setAttribute('data-mode', appMode);
+    updateLockControlsUI();
     render();
   }
 
@@ -569,6 +932,7 @@
   }
 
   function canEditGradesInQuarter(quarterId) {
+    if (offlineReadOnly) return false;
     return appMode === 'edit' || isCurrentQuarter(quarterId);
   }
 
@@ -633,8 +997,32 @@
   // Shared Components (Finals Pills, Legend, Edit Banner)
   // =========================================================================
 
+  function renderOfflineBanner() {
+    var html = '';
+    if (offlineReadOnly) {
+      var savedLabel = offlineCacheMeta && offlineCacheMeta.savedAt ? formatIsoDate(offlineCacheMeta.savedAt) : 'este dispositivo';
+      var who = offlineCacheMeta && offlineCacheMeta.email ? (' (' + esc(offlineCacheMeta.email) + ')') : '';
+      html +=
+        '<div class="offline-readonly-banner">' +
+          '<div><strong>📡 Modo sin conexión (Solo lectura):</strong> estás viendo la copia guardada en este dispositivo del <strong class="num">' + esc(savedLabel) + '</strong>' + who + '. También se ha guardado una copia con fecha para recuperación. Reconecta para editar y usar los datos de la nube.</div>' +
+          '<div style="display:flex;gap:7px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-xs btn-secondary" data-open-snapshots>🕒 Ver copias</button>' +
+            '<button type="button" class="btn btn-xs btn-primary" data-retry-cloud>🔄 Reconectar</button>' +
+          '</div>' +
+        '</div>';
+    }
+    if (cloudCorruptedInfo) {
+      html +=
+        '<div class="alert-banner danger" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+          '<div><strong>⚠️ Error al leer los datos de la nube:</strong> ' + esc(cloudCorruptedInfo) + ' Puedes recuperar una copia local con fecha desde Backup.</div>' +
+          '<button type="button" class="btn btn-xs btn-primary" data-open-snapshots>♻️ Recuperar copia</button>' +
+        '</div>';
+    }
+    return html;
+  }
+
   function renderEditBanner() {
-    if (appMode !== 'edit') return '';
+    if (appMode !== 'edit' || offlineReadOnly) return '';
     return (
       '<div class="edit-mode-banner">' +
         '<div><strong>🔓 Edición total desbloqueada:</strong> puedes editar cualquier cuatrimestre, compensaciones, pesos, subnotas y colores.</div>' +
@@ -747,23 +1135,34 @@
   }
 
   function renderStatusBadge(sr) {
-    if (sr.status === 'passed') return '<span class="badge badge-success">Aprobada</span>';
-    if (sr.status === 'compensated') return '<span class="badge badge-comp">Compensada</span>';
+    if (sr.status === 'passed') {
+      if (sr.eval && !sr.eval.isDefinitive) {
+        return '<span class="badge badge-success-progress" title="Aprobada por nota acumulada, pero aún en curso (quedan evaluaciones pendientes o notas esperadas)">Aprobada</span>';
+      }
+      return '<span class="badge badge-success">Aprobada</span>';
+    }
+    if (sr.status === 'compensated') {
+      if (sr.eval && !sr.eval.isDefinitive) {
+        return '<span class="badge badge-comp-progress" title="Compensada por nota acumulada, pero aún en curso (quedan evaluaciones pendientes o notas esperadas)">Compensada</span>';
+      }
+      return '<span class="badge badge-comp">Compensada</span>';
+    }
     if (sr.status === 'pending') return '<span class="badge badge-warning">En curso</span>';
     return '<span class="badge badge-danger">Suspensa</span>';
   }
 
   function renderDiffDot(color, interactiveSubId) {
-    var title = color ? ('Dificultad: ' + getSubjectDifficultyLabel(color) + ' (pulsa para cambiar color)') : 'Sin color (pulsa para asignar color de dificultad)';
+    var validColor = safeHex(color, null);
+    var title = validColor ? ('Dificultad: ' + getSubjectDifficultyLabel(validColor) + ' (pulsa para cambiar color)') : 'Sin color (pulsa para asignar color de dificultad)';
     if (interactiveSubId) {
       return (
         '<button type="button" class="diff-dot-btn" data-pick-sub-color="' + esc(interactiveSubId) + '" title="' + esc(title) + '">' +
-          '<span class="diff-dot" style="background:' + (color || 'transparent') + ';border-style:' + (color ? 'solid' : 'dashed') + ';border-color:' + (color ? 'rgba(15,23,42,0.2)' : 'var(--text-muted)') + ';"></span>' +
+          '<span class="diff-dot" style="background:' + (validColor || 'transparent') + ';border-style:' + (validColor ? 'solid' : 'dashed') + ';border-color:' + (validColor ? 'rgba(15,23,42,0.2)' : 'var(--text-muted)') + ';"></span>' +
         '</button>'
       );
     }
-    if (!color) return '';
-    return '<span class="diff-dot" style="background:' + esc(color) + ';" title="Dificultad: ' + esc(getSubjectDifficultyLabel(color)) + '"></span>';
+    if (!validColor) return '';
+    return '<span class="diff-dot" style="background:' + validColor + ';" title="Dificultad: ' + esc(getSubjectDifficultyLabel(validColor)) + '"></span>';
   }
 
   // =========================================================================
@@ -831,7 +1230,7 @@
     var barColor = evalData.anyCompExceeded ? 'var(--danger)' : Engine.progressColor(evalData.degreeProgress);
     var pctStr = (evalData.degreeProgress * 100).toFixed(2) + '%';
 
-    var bannersHtml = renderEditBanner() + renderDraftBanner();
+    var bannersHtml = renderOfflineBanner() + renderEditBanner() + renderDraftBanner();
     if (evalData.anyCompExceeded) {
       bannersHtml +=
         '<div class="alert-banner danger">' +
@@ -863,6 +1262,12 @@
         var sr = qr.subjects[si];
         var compDisabled = !sr.isCompensableRange && !sr.subject.compensated;
         var gradeColor = sr.status === 'passed' ? 'var(--success)' : (sr.status === 'compensated' ? 'var(--comp)' : (sr.status === 'pending' ? 'var(--warning)' : 'var(--danger)'));
+        var globalGradeWeightCls = sr.eval.isDefinitive ? 'is-definitive' : 'is-provisional';
+        var globalGradeTitle = sr.eval.hasManualGrade
+          ? ('Nota definitiva modificada por el profesor · Calculada por porcentajes: ' + fmt(sr.eval.calculatedGrade, 2))
+          : (sr.eval.isDefinitive
+            ? 'Nota final definitiva'
+            : (sr.eval.hasExpected ? 'Nota provisional (incluye notas esperadas)' : 'Nota provisional (asignatura en curso)'));
 
         tableRowsHtml +=
           '<tr>' +
@@ -874,7 +1279,7 @@
               ' ' + renderCategoryBadge(sr.subject.category, true) +
               (sr.compInvalid ? ' <span class="badge badge-danger" style="font-size:0.64rem;padding:1px 5px;">No compensable</span>' : '') +
             '</td>' +
-            '<td class="num" style="font-weight:700;color:' + gradeColor + ';" ' + (sr.eval.hasManualGrade ? 'title="Nota modificada por el profesor · Calculada por porcentajes: ' + fmt(sr.eval.calculatedGrade, 2) + '"' : '') + '>' +
+            '<td class="num global-grade-cell ' + globalGradeWeightCls + '" style="color:' + gradeColor + ';" title="' + esc(globalGradeTitle) + '">' +
               fmt(sr.grade, 2) +
               (sr.eval.hasManualGrade ? ' <span class="badge badge-bonus" style="font-size:0.62rem;padding:1px 5px;">Profe</span>' : '') +
             '</td>' +
@@ -1141,7 +1546,7 @@
           '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             '<button class="btn btn-sm btn-secondary" id="btn-sim-reset">Resetear</button>' +
-            '<button class="btn btn-sm btn-primary" id="btn-sim-apply">Guardar como reales</button>' +
+            (offlineReadOnly ? '' : '<button class="btn btn-sm btn-primary" id="btn-sim-apply">Guardar como reales</button>') +
           '</div>' +
         '</div>';
     }
@@ -1179,7 +1584,7 @@
               '<span class="badge badge-neutral" style="font-size:0.67rem;">' + esc(srItem.quarterName) + '</span>' +
             '</button>' +
           '</td>' +
-          '<td class="num" style="font-weight:700;">' + fmt(srItem.grade, 2) + '</td>' +
+          '<td class="num global-grade-cell ' + (srItem.eval.isDefinitive ? 'is-definitive' : 'is-provisional') + '">' + fmt(srItem.grade, 2) + '</td>' +
           '<td style="font-size:0.79rem;color:var(--text-secondary);">' + esc(resolved.label) + '</td>' +
           '<td>' + formatReqPill(reqPass, 'pass', false, fc, sub) + '</td>' +
           '<td>' + formatReqPill(reqComp, 'comp', reqPass.status === 'achieved', fc, sub) + '</td>' +
@@ -1238,7 +1643,8 @@
 
       var displayGrade = simSr.grade;
       var gradeCls = displayGrade >= passG ? 'pass' : (displayGrade >= compG ? 'comp' : (srItem.eval.hasPending ? 'warn' : 'fail'));
-      var subColorStyle = sub.difficultyColor ? '--sub-color:' + sub.difficultyColor + ';' : '';
+      var safeSubColor = safeHex(sub.difficultyColor, null);
+      var subColorStyle = safeSubColor ? '--sub-color:' + safeSubColor + ';' : '';
 
       cardsHtml +=
         '<div class="final-card" style="' + subColorStyle + '">' +
@@ -1252,7 +1658,7 @@
               '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:3px;">Acumulada: <strong class="num">' + fmt(srItem.grade, 2) + '</strong> · Máx: <strong class="num">' + fmt(srItem.maxPossible, 2) + '</strong></div>' +
             '</div>' +
             '<div class="subject-grade-box">' +
-              '<span class="subject-grade-val ' + gradeCls + '">' + fmt(displayGrade, 2) + '</span>' +
+              '<span class="subject-grade-val ' + gradeCls + ' ' + ((Object.keys(subSim).length === 0 && srItem.eval.isDefinitive) ? 'is-definitive' : 'is-provisional') + '">' + fmt(displayGrade, 2) + '</span>' +
               (Object.keys(subSim).length > 0 ? '<span class="subject-grade-sub" style="color:var(--accent);">simulada</span>' : '<span class="subject-grade-sub">/ 10</span>') +
             '</div>' +
           '</div>' +
@@ -1294,6 +1700,7 @@
         '</div>' +
       '</div>' +
 
+      renderOfflineBanner() +
       renderEditBanner() +
       renderDraftBanner() +
       renderFinalsColorLegend(fc) +
@@ -1648,7 +2055,7 @@
         '</div>';
     }
 
-    var pastLockedBanner = (!isCurrent && appMode === 'normal')
+    var pastLockedBanner = (!offlineReadOnly && !isCurrent && appMode === 'normal')
       ? '<div class="quarter-locked-notice">' +
           '<span>🔒 <strong>' + esc(q.name) + ' es un cuatrimestre anterior (solo lectura).</strong> Para evitar cambios accidentales, solo se pueden introducir notas en el cuatrimestre actual.</span>' +
           '<button class="btn btn-xs btn-secondary" data-toggle-app-mode>🔓 Desbloquear edición</button>' +
@@ -1676,7 +2083,7 @@
               '<strong>' + esc(sub.name) + '</strong>' +
             '</div>' +
           '</td>' +
-          '<td class="num" style="font-weight:700;">' + fmt(sr.grade, 2) + '</td>' +
+          '<td class="num global-grade-cell ' + (sr.eval.isDefinitive ? 'is-definitive' : 'is-provisional') + '">' + fmt(sr.grade, 2) + '</td>' +
           '<td>' +
             (sr.eval.leaves.length > 0
               ? '<select class="form-control" style="padding:3px 7px;font-size:0.78rem;width:auto;max-width:210px;" data-target-select="' + esc(sub.id) + '">' + buildTargetSelectOptions(sr, resolved.sel) + '</select>'
@@ -1730,7 +2137,7 @@
     var qSortLabel = allSortedDesc ? 'Peso ↓' : (allSortedAsc ? 'Peso ↑' : 'Ordenar por peso');
     var draftCount = countDraftChanges();
 
-    var normalSaveControls = (appMode === 'normal' && isCurrent)
+    var normalSaveControls = (!offlineReadOnly && appMode === 'normal' && isCurrent)
       ? '<button type="button" class="btn btn-secondary btn-sm" data-draft-reset-all ' + (draftCount === 0 ? 'disabled' : '') + ' title="Devolver las notas modificadas a las últimas guardadas">↺ Reiniciar</button>' +
         '<button type="button" class="btn btn-sm ' + (draftCount > 0 ? 'btn-primary' : 'btn-secondary') + '" data-draft-save-all ' + (draftCount === 0 ? 'disabled' : '') + ' title="Confirmar y guardar las notas probadas">💾 Guardar' + (draftCount > 0 ? ' (' + draftCount + ')' : '') + '</button>'
       : '';
@@ -1744,11 +2151,13 @@
             (isExamPeriod ? '<span class="exam-period-pill" title="Solo queda la nota del final en: ' + esc(examNamesText) + '">📝 Periodo de exámenes</span>' : '') +
           '</h1>' +
           '<p class="page-subtitle">' +
-            (appMode === 'edit'
-              ? 'Edición total desbloqueada — modifica asignaturas, colores, compensaciones, pesos y subnotas.'
-              : (isCurrent
-                ? 'Modo prueba seguro — prueba notas libremente y pulsa Guardar solo cuando quieras confirmarlas.'
-                : 'Cuatrimestre anterior — vista protegida de solo lectura.')) +
+            (offlineReadOnly
+              ? 'Modo sin conexión — vista de solo lectura (copia guardada en este dispositivo).'
+              : (appMode === 'edit'
+                ? 'Edición total desbloqueada — modifica asignaturas, colores, compensaciones, pesos y subnotas.'
+                : (isCurrent
+                  ? 'Modo prueba seguro — prueba notas libremente y pulsa Guardar solo cuando quieras confirmarlas.'
+                  : 'Cuatrimestre anterior — vista protegida de solo lectura.'))) +
           '</p>' +
         '</div>' +
         '<div class="page-actions">' +
@@ -1761,6 +2170,7 @@
         '</div>' +
       '</div>' +
 
+      renderOfflineBanner() +
       renderEditBanner() +
       renderDraftBanner() +
       pastLockedBanner +
@@ -1803,7 +2213,7 @@
     var gradeCls = sr.status === 'passed' ? 'pass' : (sr.status === 'compensated' ? 'comp' : (sr.status === 'pending' ? 'warn' : 'fail'));
 
     // Difficulty color styling + CSS order for single-column mobile/edit order preservation
-    var diffColor = sub.difficultyColor || null;
+    var diffColor = safeHex(sub.difficultyColor, null);
     var cardStyle = 'order:' + (orderIndex || 0) + ';';
     if (diffColor) {
       var tintAlpha = isDarkTheme() ? 0.16 : 0.12;
@@ -1905,10 +2315,17 @@
         '</div>';
     }
 
+    var gradeWeightCls = ev.isDefinitive ? 'is-definitive' : 'is-provisional';
+    var gradeWeightTip = ev.hasManualGrade
+      ? 'Nota final definitiva (modificada por el profesor)'
+      : (ev.isDefinitive
+        ? 'Nota final definitiva (todas las evaluaciones completadas)'
+        : (ev.hasExpected ? 'Nota provisional (incluye notas esperadas)' : 'Nota provisional (aún quedan evaluaciones pendientes)'));
+
     var gradeDisplayHtml =
-      '<div class="subject-grade-box">' +
-        '<span class="subject-grade-val ' + gradeCls + '" data-live-sub-grade="' + esc(sub.id) + '">' + fmt(sr.grade, 2) + '</span>' +
-        '<span class="subject-grade-sub">' + (ev.hasManualGrade ? '🎓 nota profe' : (ev.hasPending ? 'máx ' + fmt(sr.maxPossible, 1) : '/ 10')) + '</span>' +
+      '<div class="subject-grade-box" title="' + esc(gradeWeightTip) + '">' +
+        '<span class="subject-grade-val ' + gradeCls + ' ' + gradeWeightCls + '" data-live-sub-grade="' + esc(sub.id) + '">' + fmt(sr.grade, 2) + '</span>' +
+        '<span class="subject-grade-sub">' + (ev.hasManualGrade ? '🎓 nota profe' : (ev.hasPending ? 'máx ' + fmt(sr.maxPossible, 1) : (ev.isDefinitive ? '/ 10' : 'provisional'))) + '</span>' +
       '</div>';
 
     var catInfo = getCategoryInfo(sub.category);
@@ -2226,12 +2643,28 @@
       btn.addEventListener('click', resetAllDrafts);
     });
 
+    document.querySelectorAll('[data-open-snapshots]').forEach(function (btn) {
+      btn.addEventListener('click', openBackupModal);
+    });
+
+    document.querySelectorAll('[data-retry-cloud]').forEach(function (btn) {
+      btn.addEventListener('click', attemptReconnectToCloud);
+    });
+
     document.querySelectorAll('[data-open-finals-colors]').forEach(function (btn) {
-      btn.addEventListener('click', openFinalsColorsModal);
+      btn.addEventListener('click', function () {
+        if (offlineReadOnly) { showToast('📡 Modo sin conexión (solo lectura): reconecta para personalizar colores.', 'warning'); return; }
+        openFinalsColorsModal();
+      });
     });
 
     document.querySelectorAll('[data-sub-rounding]').forEach(function (sel) {
       sel.addEventListener('change', function () {
+        if (offlineReadOnly) {
+          showToast('📡 Modo sin conexión (solo lectura): reconecta para cambiar el redondeo.', 'warning');
+          render();
+          return;
+        }
         var found = findSubjectById(sel.getAttribute('data-sub-rounding'));
         if (!found) return;
         found.subject.finalsRoundingMode = sel.value;
@@ -2242,6 +2675,7 @@
 
     document.querySelectorAll('[data-pick-sub-color]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        if (offlineReadOnly) { showToast('📡 Modo sin conexión (solo lectura).', 'warning'); return; }
         openSubjectColorModal(btn.getAttribute('data-pick-sub-color'));
       });
     });
@@ -2269,6 +2703,11 @@
     var incToggle = document.getElementById('toggle-include-last-q');
     if (incToggle) {
       incToggle.addEventListener('change', function () {
+        if (offlineReadOnly) {
+          state.settings.includeLastQuarterInGPA = incToggle.checked;
+          render();
+          return;
+        }
         pushUndo();
         state.settings.includeLastQuarterInGPA = incToggle.checked;
         saveState();
@@ -2520,7 +2959,7 @@
         var allAsc = q.subjects.every(function (s) { return s.sortByWeight === 'asc'; });
         var nextMode = allDesc ? 'asc' : (allAsc ? 'none' : 'desc');
         q.subjects.forEach(function (s) { s.sortByWeight = nextMode; });
-        saveState();
+        if (!offlineReadOnly) saveState();
         render();
       });
     }
@@ -2531,7 +2970,7 @@
         if (!found) return;
         var cur = found.subject.sortByWeight || 'none';
         found.subject.sortByWeight = cur === 'none' ? 'desc' : (cur === 'desc' ? 'asc' : 'none');
-        saveState();
+        if (!offlineReadOnly) saveState();
         render();
       });
     });
@@ -2890,8 +3329,12 @@
           if (isExpNow) inp.classList.add('score-expected');
           if (!sameScore(clamped, ref.node.score) || isExpNow !== Boolean(ref.node.isExpected)) inp.classList.add('is-draft');
           var evDraft = Engine.evaluateSubject(found.subject, draftGrades[sid] || null);
-          var pillDraft = document.querySelector('[data-live-sub-grade="' + sid + '"]');
-          if (pillDraft) pillDraft.textContent = fmt(evDraft.grade, 2);
+          var pillDraft = document.querySelector('[data-live-sub-grade="' + safeCssAttrVal(sid) + '"]');
+          if (pillDraft) {
+            pillDraft.textContent = fmt(evDraft.grade, 2);
+            pillDraft.classList.toggle('is-definitive', Boolean(evDraft.isDefinitive));
+            pillDraft.classList.toggle('is-provisional', !evDraft.isDefinitive);
+          }
         } else {
           ref.node.score = clamped;
           if (parsed.forceExpected && Engine.isNum(clamped)) ref.node.isExpected = true;
@@ -2900,8 +3343,12 @@
           inp.classList.add(Engine.isNum(ref.node.score) ? gradeTintClass(ref.node.score) : 'is-pending');
           if (Engine.isNum(ref.node.score) && ref.node.isExpected) inp.classList.add('score-expected');
           var ev = Engine.evaluateSubject(found.subject);
-          var pill = document.querySelector('[data-live-sub-grade="' + sid + '"]');
-          if (pill) pill.textContent = fmt(ev.grade, 2);
+          var pill = document.querySelector('[data-live-sub-grade="' + safeCssAttrVal(sid) + '"]');
+          if (pill) {
+            pill.textContent = fmt(ev.grade, 2);
+            pill.classList.toggle('is-definitive', Boolean(ev.isDefinitive));
+            pill.classList.toggle('is-provisional', !ev.isDefinitive);
+          }
           saveState();
         }
       });
@@ -3093,6 +3540,10 @@
   }
 
   function openProfessorGradeModal(subjectId) {
+    if (offlineReadOnly) {
+      showToast('📡 Modo sin conexión (solo lectura): reconecta para editar la nota.', 'warning');
+      return;
+    }
     var found = findSubjectById(subjectId);
     if (!found) return;
     var sub = found.subject;
@@ -3832,8 +4283,12 @@
             '<div class="form-group"><label class="form-label">Comp. F2 (media alta)</label><input type="number" step="1" min="0" max="10" class="form-control" id="st-p2hi" value="' + s.phase2MaxCompHigh + '" /></div>' +
           '</div>' +
           '<div class="form-group"><label class="form-label">Umbral media alta F2</label><input type="number" step="0.1" min="0" max="10" class="form-control" id="st-p2th" value="' + s.phase2HighThreshold + '" /></div>' +
-          '<div style="margin-top:10px;"><button type="button" class="btn btn-sm btn-secondary" id="st-open-colors">🎨 Personalizar colores de Calculadora de Finales</button></div>' +
-          '<div class="modal-footer"><button type="button" class="btn btn-secondary" id="m-cancel">Cerrar</button><button type="submit" class="btn btn-primary">Guardar ajustes</button></div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">' +
+            '<button type="button" class="btn btn-sm btn-secondary" id="st-open-colors" ' + (offlineReadOnly ? 'disabled' : '') + '>🎨 Colores de Finales</button>' +
+            '<button type="button" class="btn btn-sm btn-secondary" id="st-import-excel" ' + (offlineReadOnly ? 'disabled' : '') + '>📊 Importar desde Excel (.xlsx / .ods)</button>' +
+          '</div>' +
+          (offlineReadOnly ? '<p style="font-size:0.78rem;color:var(--warning);margin:10px 0 0;">📡 Estás en modo sin conexión (solo lectura). Reconecta a internet para modificar ajustes.</p>' : '') +
+          '<div class="modal-footer"><button type="button" class="btn btn-secondary" id="m-cancel">Cerrar</button>' + (offlineReadOnly ? '' : '<button type="submit" class="btn btn-primary">Guardar ajustes</button>') + '</div>' +
         '</form>';
     } else if (activeTab === 'account') {
       var prof = cloudProfile || {};
@@ -3858,6 +4313,7 @@
         '</form>' +
         '<div style="display:flex;flex-direction:column;gap:8px;">' +
           '<button type="button" class="btn btn-secondary" id="acc-sync-now">☁️ Forzar sincronización en la nube ahora</button>' +
+          '<button type="button" class="btn btn-secondary" id="acc-open-snapshots">🕒 Copias locales con fecha / Recuperación</button>' +
           '<button type="button" class="btn btn-secondary" id="acc-open-bug">🐞 Enviar reporte de bug / sugerencia</button>' +
           '<button type="button" class="btn btn-danger-soft" id="acc-signout">Cerrar sesión</button>' +
         '</div>' +
@@ -3893,8 +4349,14 @@
       if (activeTab === 'academic') {
         var s = state.settings;
         dialog.querySelector('#st-open-colors').onclick = openFinalsColorsModal;
+        var stExcelBtn = dialog.querySelector('#st-import-excel');
+        if (stExcelBtn) stExcelBtn.onclick = function () { triggerExcelFilePicker(false); };
         dialog.querySelector('#m-set-form').onsubmit = function (e) {
           e.preventDefault();
+          if (offlineReadOnly) {
+            showToast('📡 Modo sin conexión (solo lectura).', 'warning');
+            return;
+          }
           pushUndo();
           s.degreeName = dialog.querySelector('#st-degree').value.trim() || 'Grado Universitario';
           s.totalCredits = parseFloat(dialog.querySelector('#st-total').value) || 240;
@@ -3923,6 +4385,9 @@
         dialog.querySelector('#acc-sync-now').onclick = function () {
           scheduleCloudSync(true);
           showToast('Sincronizando expediente en Firebase…', 'info');
+        };
+        dialog.querySelector('#acc-open-snapshots').onclick = function () {
+          openBackupModal();
         };
         dialog.querySelector('#acc-open-bug').onclick = function () {
           openBugReportModal();
@@ -3958,34 +4423,108 @@
     box.innerHTML = '<div class="spinner-ring"></div>';
 
     if (subtab === 'requests' || subtab === 'users') {
-      global.UniCloud.adminListUsers()
-        .then(function (users) {
-          var pending = users.filter(function (u) { return u.status === 'pending'; });
-          adminBadgeCounts.pendingUsers = pending.length;
+      Promise.all([
+        global.UniCloud.adminListUsers(),
+        global.UniCloud.adminListAccessRequests().catch(function () { return []; })
+      ])
+        .then(function (results) {
+          var users = results[0] || [];
+          var accessReqs = results[1] || [];
+          var legacyPending = users.filter(function (u) { return u.status === 'pending'; });
+          var newPending = accessReqs.filter(function (r) { return r.status === 'pending'; });
+          var userEmailsSet = {};
+          users.forEach(function (u) { if (u.email) userEmailsSet[String(u.email).toLowerCase()] = true; });
+          var awaitingFirstLogin = accessReqs.filter(function (r) {
+            return r.status === 'approved' && !userEmailsSet[String(r.email || '').toLowerCase()];
+          });
+          var rejectedReqs = accessReqs.filter(function (r) { return r.status === 'rejected'; });
+
+          adminBadgeCounts.pendingUsers = legacyPending.length + newPending.length;
           updateAdminBadgeUI();
 
           if (subtab === 'requests') {
-            if (!pending.length) {
+            if (!newPending.length && !legacyPending.length && !awaitingFirstLogin.length && !rejectedReqs.length) {
               box.innerHTML = '<div class="empty-state"><h3>Sin solicitudes pendientes</h3><p>No hay nuevos usuarios esperando aprobación ahora mismo.</p></div>';
               return;
             }
             var reqHtml = '';
-            pending.forEach(function (u) {
-              reqHtml +=
-                '<div class="admin-item-card">' +
-                  '<div class="admin-item-head">' +
-                    '<div>' +
-                      '<strong>' + esc(u.displayName || 'Sin nombre') + '</strong> <span class="badge badge-warning">Pendiente</span>' +
-                      '<div style="font-size:0.79rem;color:var(--text-secondary);">' + esc(u.email) + ' · Solicitado: ' + esc(formatFirestoreDate(u.createdAt)) + '</div>' +
-                      (u.reason ? '<div style="font-size:0.8rem;margin-top:5px;padding:6px 9px;border-radius:7px;background:var(--bg-surface);border:1px solid var(--border-subtle);">"' + esc(u.reason) + '"</div>' : '') +
+
+            if (newPending.length > 0) {
+              newPending.forEach(function (r) {
+                reqHtml +=
+                  '<div class="admin-item-card">' +
+                    '<div class="admin-item-head">' +
+                      '<div>' +
+                        '<strong>' + esc(r.displayName || 'Sin nombre') + '</strong> <span class="badge badge-warning">Pendiente</span>' +
+                        '<div style="font-size:0.79rem;color:var(--text-secondary);">' + esc(r.email) + ' · Solicitado: ' + esc(formatFirestoreDate(r.createdAt)) + '</div>' +
+                        (r.reason ? '<div style="font-size:0.8rem;margin-top:5px;padding:6px 9px;border-radius:7px;background:var(--bg-surface);border:1px solid var(--border-subtle);">"' + esc(r.reason) + '"</div>' : '') +
+                      '</div>' +
+                      '<div class="admin-item-actions">' +
+                        '<button type="button" class="btn btn-sm btn-primary" data-req-approve="' + esc(r.email) + '" data-req-name="' + esc(r.displayName || '') + '">✓ Aprobar y enviar correo</button>' +
+                        '<button type="button" class="btn btn-sm btn-danger-soft" data-req-reject="' + esc(r.email) + '">✕ Denegar</button>' +
+                      '</div>' +
                     '</div>' +
-                    '<div class="admin-item-actions">' +
-                      '<button type="button" class="btn btn-sm btn-primary" data-adm-approve="' + esc(u.uid) + '">✓ Aprobar</button>' +
-                      '<button type="button" class="btn btn-sm btn-danger-soft" data-adm-reject="' + esc(u.uid) + '">✕ Denegar</button>' +
+                  '</div>';
+              });
+            }
+
+            if (legacyPending.length > 0) {
+              legacyPending.forEach(function (u) {
+                reqHtml +=
+                  '<div class="admin-item-card">' +
+                    '<div class="admin-item-head">' +
+                      '<div>' +
+                        '<strong>' + esc(u.displayName || 'Sin nombre') + '</strong> <span class="badge badge-warning">Pendiente</span>' +
+                        '<div style="font-size:0.79rem;color:var(--text-secondary);">' + esc(u.email) + ' · Solicitado: ' + esc(formatFirestoreDate(u.createdAt)) + '</div>' +
+                        (u.reason ? '<div style="font-size:0.8rem;margin-top:5px;padding:6px 9px;border-radius:7px;background:var(--bg-surface);border:1px solid var(--border-subtle);">"' + esc(u.reason) + '"</div>' : '') +
+                      '</div>' +
+                      '<div class="admin-item-actions">' +
+                        '<button type="button" class="btn btn-sm btn-primary" data-adm-approve="' + esc(u.uid) + '">✓ Aprobar</button>' +
+                        '<button type="button" class="btn btn-sm btn-danger-soft" data-adm-reject="' + esc(u.uid) + '">✕ Denegar</button>' +
+                      '</div>' +
                     '</div>' +
-                  '</div>' +
-                '</div>';
-            });
+                  '</div>';
+              });
+            }
+
+            if (awaitingFirstLogin.length > 0) {
+              reqHtml += '<div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin:14px 0 8px;">📧 Invitados (esperando que creen su contraseña)</div>';
+              awaitingFirstLogin.forEach(function (r) {
+                reqHtml +=
+                  '<div class="admin-item-card">' +
+                    '<div class="admin-item-head">' +
+                      '<div>' +
+                        '<strong>' + esc(r.displayName || 'Usuario') + '</strong> <span class="badge badge-success">Aprobado</span>' +
+                        '<div style="font-size:0.78rem;color:var(--text-secondary);">' + esc(r.email) + ' · Invitación enviada: ' + esc(formatFirestoreDate(r.inviteSentAt || r.updatedAt)) + '</div>' +
+                      '</div>' +
+                      '<div class="admin-item-actions">' +
+                        '<button type="button" class="btn btn-xs btn-secondary" data-req-resend="' + esc(r.email) + '">📧 Reenviar correo</button>' +
+                        '<button type="button" class="icon-btn danger" data-req-delete="' + esc(r.email) + '" title="Eliminar solicitud" style="width:26px;height:26px;">🗑</button>' +
+                      '</div>' +
+                    '</div>' +
+                  '</div>';
+              });
+            }
+
+            if (rejectedReqs.length > 0) {
+              reqHtml += '<div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin:14px 0 8px;">Denegadas</div>';
+              rejectedReqs.forEach(function (r) {
+                reqHtml +=
+                  '<div class="admin-item-card">' +
+                    '<div class="admin-item-head">' +
+                      '<div>' +
+                        '<strong>' + esc(r.displayName || 'Usuario') + '</strong> <span class="badge badge-danger">Denegada</span>' +
+                        '<div style="font-size:0.78rem;color:var(--text-secondary);">' + esc(r.email) + '</div>' +
+                      '</div>' +
+                      '<div class="admin-item-actions">' +
+                        '<button type="button" class="btn btn-xs btn-primary" data-req-approve="' + esc(r.email) + '" data-req-name="' + esc(r.displayName || '') + '">✓ Aprobar ahora</button>' +
+                        '<button type="button" class="icon-btn danger" data-req-delete="' + esc(r.email) + '" title="Eliminar solicitud" style="width:26px;height:26px;">🗑</button>' +
+                      '</div>' +
+                    '</div>' +
+                  '</div>';
+              });
+            }
+
             box.innerHTML = reqHtml;
           } else {
             var nonPending = users.filter(function (u) { return u.status !== 'pending'; });
@@ -4028,6 +4567,49 @@
             });
             box.innerHTML = uHtml;
           }
+
+          box.querySelectorAll('[data-req-approve]').forEach(function (b) {
+            b.onclick = function () {
+              var email = b.getAttribute('data-req-approve');
+              var name = b.getAttribute('data-req-name') || '';
+              b.disabled = true;
+              b.textContent = 'Enviando…';
+              global.UniCloud.adminApproveAccessRequest({ email: email, displayName: name })
+                .then(function () {
+                  showToast('✓ Aprobado y correo enviado a ' + email + ' para crear contraseña', 'success');
+                  loadAdminPanelContent(dialog, subtab);
+                })
+                .catch(function (e) {
+                  b.disabled = false;
+                  b.textContent = '✓ Aprobar y enviar correo';
+                  showToast(e.message, 'warning');
+                });
+            };
+          });
+          box.querySelectorAll('[data-req-resend]').forEach(function (b) {
+            b.onclick = function () {
+              var email = b.getAttribute('data-req-resend');
+              b.disabled = true;
+              global.UniCloud.adminResendInviteEmail(email)
+                .then(function () { showToast('Correo de creación de contraseña reenviado a ' + email, 'success'); loadAdminPanelContent(dialog, subtab); })
+                .catch(function (e) { b.disabled = false; showToast(e.message, 'warning'); });
+            };
+          });
+          box.querySelectorAll('[data-req-reject]').forEach(function (b) {
+            b.onclick = function () {
+              global.UniCloud.adminRejectAccessRequest(b.getAttribute('data-req-reject'))
+                .then(function () { showToast('Solicitud denegada', 'info'); loadAdminPanelContent(dialog, subtab); })
+                .catch(function (e) { showToast(e.message, 'warning'); });
+            };
+          });
+          box.querySelectorAll('[data-req-delete]').forEach(function (b) {
+            b.onclick = function () {
+              if (!confirm('¿Eliminar esta solicitud de acceso?')) return;
+              global.UniCloud.adminDeleteAccessRequest(b.getAttribute('data-req-delete'))
+                .then(function () { showToast('Solicitud eliminada', 'info'); loadAdminPanelContent(dialog, subtab); })
+                .catch(function (e) { showToast(e.message, 'warning'); });
+            };
+          });
 
           box.querySelectorAll('[data-adm-approve]').forEach(function (b) {
             b.onclick = function () {
@@ -4221,51 +4803,407 @@
     });
   }
 
+  function downloadJsonObject(obj, filename) {
+    var blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
   function openBackupModal() {
+    var snaps = getVisibleSnapshots();
+    var cache = readOfflineCache();
+    var cacheInfoText = cache && cache.savedAt
+      ? ('Última copia sin conexión guardada en este dispositivo: <strong class="num">' + esc(formatIsoDate(cache.savedAt)) + '</strong>.')
+      : 'Aún no hay copia sin conexión en este dispositivo.';
+
+    var reasonBadge = function (reason) {
+      if (reason === 'offline') return '<span class="badge badge-warning">📡 Sin conexión</span>';
+      if (reason === 'manual') return '<span class="badge badge-bonus">📌 Manual</span>';
+      return '<span class="badge badge-success">☁️ Nube</span>';
+    };
+
+    var snapsHtml = '';
+    if (!snaps.length) {
+      snapsHtml = '<div style="font-size:0.81rem;color:var(--text-muted);padding:10px 12px;border-radius:9px;background:var(--bg-surface-subtle);border:1px solid var(--border-subtle);">Todavía no hay copias con fecha guardadas en este dispositivo. Se crean automáticamente al sincronizar o al abrir sin conexión.</div>';
+    } else {
+      snapsHtml = '<div class="snapshot-list">';
+      snaps.forEach(function (sn) {
+        var sum = sn.summary || {};
+        var detail = (sum.quartersCount || 0) + ' cuatris · ' + (sum.subjectsCount || 0) + ' asig. · ' + (Engine.isNum(sum.approvedCredits) ? sum.approvedCredits.toFixed(1) : '0.0') + ' cr';
+        if (sn.reason === 'offline' && sn.sourceDate && sn.sourceDate !== sn.savedAt) {
+          detail += ' · Datos del ' + formatIsoDate(sn.sourceDate);
+        }
+        snapsHtml +=
+          '<div class="snapshot-item">' +
+            '<div class="snapshot-meta">' +
+              '<div class="snapshot-date"><span>' + esc(formatIsoDate(sn.savedAt)) + '</span>' + reasonBadge(sn.reason) + '</div>' +
+              '<div class="snapshot-sub">' + esc(detail) + '</div>' +
+            '</div>' +
+            '<div class="snapshot-actions">' +
+              '<button type="button" class="btn btn-xs btn-secondary" data-snap-download="' + esc(sn.id) + '" title="Descargar esta copia como archivo JSON">⬇ JSON</button>' +
+              (!offlineReadOnly
+                ? '<button type="button" class="btn btn-xs btn-primary" data-snap-restore="' + esc(sn.id) + '" title="Restaurar esta copia y subirla a la nube">♻️ Recuperar</button>' +
+                  '<button type="button" class="icon-btn danger" data-snap-delete="' + esc(sn.id) + '" title="Eliminar esta copia local" style="width:26px;height:26px;">🗑</button>'
+                : '') +
+            '</div>' +
+          '</div>';
+      });
+      snapsHtml += '</div>';
+    }
+
     var html =
-      '<div class="modal-header"><h3 class="modal-title">Copia de Seguridad</h3><button class="icon-btn" id="m-close">✕</button></div>' +
-      '<p style="font-size:0.84rem;color:var(--text-secondary);margin-top:0;">Tus notas y colores se guardan automáticamente en este navegador. Exporta un JSON para hacer copia o pasar tus datos a otro dispositivo.</p>' +
-      '<div style="display:flex;flex-direction:column;gap:9px;margin-top:14px;">' +
-        '<button class="btn btn-primary" id="bk-export">⬇ Exportar copia (.json)</button>' +
-        '<button class="btn btn-secondary" id="bk-import">⬆ Importar archivo JSON</button>' +
-        '<hr style="border:none;border-top:1px solid var(--border-subtle);margin:4px 0;" />' +
-        '<button class="btn btn-danger-soft" id="bk-reset">↺ Restaurar datos originales del Excel</button>' +
+      '<div class="modal-header"><h3 class="modal-title">Copia de Seguridad y Recuperación</h3><button class="icon-btn" id="m-close">✕</button></div>' +
+      '<p style="font-size:0.83rem;color:var(--text-secondary);margin-top:0;">' +
+        (cloudActive
+          ? 'Cuando estás conectado, la web <strong>siempre usa los datos de la nube</strong>. Además guarda copias locales con fecha en este dispositivo para consultar sin conexión (solo lectura) o recuperar tu expediente si ocurriese algún problema.'
+          : (offlineReadOnly
+            ? 'Estás en <strong>modo sin conexión (solo lectura)</strong>. Puedes descargar cualquiera de tus copias JSON; cuando vuelvas a tener internet podrás recuperar una copia a la nube si hace falta.'
+            : 'Tus notas y colores se guardan en este navegador. Exporta un JSON para hacer copia o pasar tus datos a otro dispositivo.')) +
+      '</p>' +
+      '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">' + cacheInfoText + '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '<button type="button" class="btn btn-primary btn-sm" id="bk-export">⬇ Exportar actual (.json)</button>' +
+        (!offlineReadOnly ? '<button type="button" class="btn btn-secondary btn-sm" id="bk-import-excel">📊 Importar Excel (.xlsx / .ods)</button>' : '') +
+        (!offlineReadOnly ? '<button type="button" class="btn btn-secondary btn-sm" id="bk-save-snap">📌 Guardar copia con fecha aquí</button>' : '') +
+        (!offlineReadOnly ? '<button type="button" class="btn btn-secondary btn-sm" id="bk-import">⬆ Importar JSON</button>' : '') +
+        (!offlineReadOnly && (!cloudActive || (global.UniCloud && global.UniCloud.isAdmin()))
+          ? '<button type="button" class="btn btn-danger-soft btn-sm" id="bk-reset">↺ Restaurar Excel original</button>'
+          : '') +
       '</div>' +
+
+      '<div class="snapshot-section">' +
+        '<div class="snapshot-section-head">' +
+          '<strong style="font-size:0.86rem;">🕒 Copias locales con fecha en este dispositivo (' + snaps.length + ')</strong>' +
+          (offlineReadOnly ? '<span class="badge badge-warning" style="font-size:0.68rem;">Recuperación disponible al reconectar</span>' : '<span style="font-size:0.73rem;color:var(--text-muted);">Por si se corrompe la web o la nube</span>') +
+        '</div>' +
+        snapsHtml +
+      '</div>' +
+
       '<div class="modal-footer"><button type="button" class="btn btn-secondary" id="m-cancel">Cerrar</button></div>';
 
     openModal(html, function (dialog) {
       dialog.querySelector('#m-close').onclick = closeModal;
       dialog.querySelector('#m-cancel').onclick = closeModal;
+
       dialog.querySelector('#bk-export').onclick = function () {
-        var blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = 'uninotas-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
+        downloadJsonObject(state, 'uninotas-backup-' + new Date().toISOString().slice(0, 10) + '.json');
         showToast('Copia descargada', 'success');
       };
-      dialog.querySelector('#bk-import').onclick = function () {
-        var fi = document.getElementById('import-file-input');
-        fi.value = '';
-        fi.click();
+
+      var excelBtn = dialog.querySelector('#bk-import-excel');
+      if (excelBtn) {
+        excelBtn.onclick = function () {
+          triggerExcelFilePicker(false);
+        };
+      }
+
+      var saveSnapBtn = dialog.querySelector('#bk-save-snap');
+      if (saveSnapBtn) {
+        saveSnapBtn.onclick = function () {
+          var theme = document.documentElement.getAttribute('data-theme') || 'light';
+          saveDatedSnapshot(state, theme, 'manual');
+          showToast('Copia con fecha guardada en este dispositivo', 'success');
+          openBackupModal();
+        };
+      }
+
+      var importBtn = dialog.querySelector('#bk-import');
+      if (importBtn) {
+        importBtn.onclick = function () {
+          var fi = document.getElementById('import-file-input');
+          fi.value = '';
+          fi.click();
+        };
+      }
+
+      var resetBtn = dialog.querySelector('#bk-reset');
+      if (resetBtn) {
+        resetBtn.onclick = function () {
+          if (!confirm('¿Restaurar todos los datos exactamente como estaban en tu Excel original?')) return;
+          pushUndo();
+          state = DefaultData.getDefaultData();
+          draftGrades = {};
+          simOverrides = {};
+          activeView = 'global';
+          cloudCorruptedInfo = null;
+          saveState(true);
+          closeModal();
+          render();
+          showToast('Datos originales restaurados', 'success', 'Deshacer', undo);
+        };
+      }
+
+      dialog.querySelectorAll('[data-snap-download]').forEach(function (btn) {
+        btn.onclick = function () {
+          var id = btn.getAttribute('data-snap-download');
+          var found = snaps.find(function (x) { return x.id === id; });
+          if (!found) return;
+          var dt = String(found.savedAt || '').replace(/[:.]/g, '-').slice(0, 16);
+          downloadJsonObject(found.state, 'uninotas-copia-' + dt + '.json');
+          showToast('Copia del ' + formatIsoDate(found.savedAt) + ' descargada', 'success');
+        };
+      });
+
+      dialog.querySelectorAll('[data-snap-restore]').forEach(function (btn) {
+        btn.onclick = function () {
+          if (offlineReadOnly) return;
+          var id = btn.getAttribute('data-snap-restore');
+          var found = snaps.find(function (x) { return x.id === id; });
+          if (!found || !found.state) return;
+          var dateTxt = formatIsoDate(found.savedAt);
+          if (!confirm('¿Recuperar la copia del ' + dateTxt + '? Esto sustituirá tus datos actuales' + (cloudActive ? ' en la nube' : '') + ' por esa versión.')) return;
+          pushUndo();
+          state = migrateState(clone(found.state));
+          if (found.theme === 'dark' || found.theme === 'light') {
+            applyTheme(found.theme);
+          }
+          draftGrades = {};
+          simOverrides = {};
+          activeView = 'global';
+          cloudCorruptedInfo = null;
+          saveState(true);
+          closeModal();
+          render();
+          showToast('Copia del ' + dateTxt + ' recuperada' + (cloudActive ? ' y subida a la nube' : ''), 'success', 'Deshacer', undo);
+        };
+      });
+
+      dialog.querySelectorAll('[data-snap-delete]').forEach(function (btn) {
+        btn.onclick = function () {
+          if (!confirm('¿Eliminar esta copia local con fecha del dispositivo?')) return;
+          deleteDatedSnapshot(btn.getAttribute('data-snap-delete'));
+          openBackupModal();
+        };
+      });
+    }, true);
+  }
+
+  // =========================================================================
+  // Resilient Excel Importer UI & First-Login Onboarding
+  // =========================================================================
+
+  var excelImportFromOnboarding = false;
+
+  function triggerExcelFilePicker(fromOnboarding) {
+    if (offlineReadOnly) {
+      showToast('📡 Modo sin conexión (solo lectura): reconecta para importar un Excel.', 'warning');
+      return;
+    }
+    if (!global.UniExcelImporter) {
+      showToast('El importador de Excel no está disponible.', 'warning');
+      return;
+    }
+    excelImportFromOnboarding = Boolean(fromOnboarding);
+    var fi = document.getElementById('import-excel-input');
+    if (!fi) return;
+    fi.value = '';
+    fi.click();
+  }
+
+  function openFirstLoginWelcomeModal() {
+    var name = (cloudProfile && cloudProfile.displayName) ? cloudProfile.displayName : 'Estudiante';
+    var html =
+      '<div class="modal-header">' +
+        '<h3 class="modal-title">🎓 ¡Bienvenido a UniNotas, ' + esc(name) + '!</h3>' +
+        '<button class="icon-btn" id="m-close">✕</button>' +
+      '</div>' +
+      '<p style="font-size:0.86rem;color:var(--text-secondary);margin-top:0;">Tu cuenta ya está aprobada y sincronizada en la nube. ¿Cómo quieres empezar tu expediente?</p>' +
+      '<div class="welcome-options-grid">' +
+        '<div class="welcome-option-card featured">' +
+          '<div>' +
+            '<div style="font-size:1.35rem;margin-bottom:4px;">📊</div>' +
+            '<strong style="font-size:0.94rem;">Importar desde Excel (.xlsx / .ods)</strong>' +
+            '<p style="font-size:0.79rem;color:var(--text-secondary);margin:6px 0 0;">¿Usabas el Excel de notas? Súbelo aquí y pasaremos tus cuatrimestres, asignaturas, créditos, pesos y subnotas automáticamente — aunque hayas modificado columnas o falten notas.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary" id="wl-import-excel" style="width:100%;margin-top:8px;">Subir mi Excel</button>' +
+        '</div>' +
+        '<div class="welcome-option-card">' +
+          '<div>' +
+            '<div style="font-size:1.35rem;margin-bottom:4px;">✨</div>' +
+            '<strong style="font-size:0.94rem;">Empezar desde cero</strong>' +
+            '<p style="font-size:0.79rem;color:var(--text-secondary);margin:6px 0 0;">Empieza con un Q1 vacío y añade tus asignaturas poco a poco. Siempre podrás importar un Excel más adelante desde <strong>Ajustes</strong>.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary" id="wl-start-blank" style="width:100%;margin-top:8px;">Empezar vacío</button>' +
+        '</div>' +
+      '</div>';
+
+    openModal(html, function (dialog) {
+      dialog.querySelector('#m-close').onclick = closeModal;
+      dialog.querySelector('#wl-start-blank').onclick = function () {
+        closeModal();
+        showToast('¡Listo! Desbloquea el candado inferior para añadir tus primeras asignaturas.', 'success');
       };
-      dialog.querySelector('#bk-reset').onclick = function () {
-        if (!confirm('¿Restaurar todos los datos exactamente como estaban en tu Excel original?')) return;
+      dialog.querySelector('#wl-import-excel').onclick = function () {
+        triggerExcelFilePicker(true);
+      };
+    }, true);
+  }
+
+  function handleExcelFileSelected(file) {
+    if (!file) return;
+    if (offlineReadOnly) {
+      showToast('📡 Modo sin conexión (solo lectura): reconecta para importar.', 'warning');
+      return;
+    }
+
+    openModal(
+      '<div class="modal-header"><h3 class="modal-title">📊 Analizando archivo Excel…</h3></div>' +
+      '<div class="spinner-ring"></div>' +
+      '<p style="text-align:center;font-size:0.84rem;color:var(--text-secondary);margin:8px 0 6px;">Leyendo hojas, pesos, subnotas y fórmulas de <strong>' + esc(file.name) + '</strong>…</p>',
+      null,
+      false
+    );
+
+    global.UniExcelImporter.importFromFile(file, state ? state.settings : null)
+      .then(function (result) {
+        openExcelPreviewModal(result, excelImportFromOnboarding);
+      })
+      .catch(function (err) {
+        var msg = (err && err.message) ? err.message : 'No se pudo leer el archivo Excel.';
+        openModal(
+          '<div class="modal-header"><h3 class="modal-title">⚠️ No se pudo importar el Excel</h3><button class="icon-btn" id="m-close">✕</button></div>' +
+          '<div class="auth-error">' + esc(msg) + '</div>' +
+          '<p style="font-size:0.82rem;color:var(--text-secondary);">Consejo: si usas Google Sheets, descárgalo como <strong>Archivo → Descargar → Microsoft Excel (.xlsx)</strong> y vuelve a subirlo aquí.</p>' +
+          '<div class="modal-footer">' +
+            '<button type="button" class="btn btn-secondary" id="m-cancel">Cerrar</button>' +
+            '<button type="button" class="btn btn-primary" id="ex-retry">Elegir otro archivo</button>' +
+          '</div>',
+          function (dialog) {
+            dialog.querySelector('#m-close').onclick = closeModal;
+            dialog.querySelector('#m-cancel').onclick = closeModal;
+            dialog.querySelector('#ex-retry').onclick = function () { triggerExcelFilePicker(excelImportFromOnboarding); };
+          },
+          false
+        );
+      });
+  }
+
+  function openExcelPreviewModal(result, fromOnboarding) {
+    var impState = result.state;
+    var ev = result.evalSummary || Engine.evaluateAll(impState);
+    var st = result.stats;
+    var existingSubsCount = (state && state.quarters)
+      ? state.quarters.reduce(function (a, q) { return a + (q.subjects ? q.subjects.length : 0); }, 0)
+      : 0;
+    var showModeChoice = !fromOnboarding && existingSubsCount > 0;
+
+    var quartersHtml = '';
+    ev.quarters.forEach(function (qr) {
+      var rows = '';
+      qr.subjects.forEach(function (sr) {
+        var sub = sr.subject;
+        var countLeaves = (sr.eval.leaves || []).length;
+        var tags = '';
+        if (sub.compensated) tags += ' <span class="badge badge-comp" style="font-size:0.65rem;padding:1px 5px;">Comp.</span>';
+        if (sub.bonusPoints > 0) tags += ' <span class="badge badge-bonus" style="font-size:0.65rem;padding:1px 5px;">+' + sub.bonusPoints + '</span>';
+        if (sub.finalsRoundingMode === 'ceil_int') tags += ' <span class="badge badge-neutral" style="font-size:0.65rem;padding:1px 5px;">↑ entero</span>';
+        rows +=
+          '<div class="excel-preview-subrow">' +
+            '<span><strong>' + esc(sub.name) + '</strong> <span style="color:var(--text-muted);font-size:0.74rem;">· ' + sub.credits + ' cr · ' + countLeaves + ' notas</span>' + tags + '</span>' +
+            '<strong class="num" style="color:' + (sr.grade >= 5 ? 'var(--success)' : 'var(--warning)') + ';">' + fmt(sr.grade, 2) + '</strong>' +
+          '</div>';
+      });
+      quartersHtml +=
+        '<div class="excel-preview-quarter">' +
+          '<div class="excel-preview-qhead">' +
+            '<span>' + esc(qr.quarter.name) + ' (Fase ' + qr.quarter.phase + ')</span>' +
+            '<span class="num" style="color:var(--text-secondary);">' + qr.totalSubjects + ' asig. · media ' + fmt(qr.gpa, 2) + '</span>' +
+          '</div>' +
+          rows +
+        '</div>';
+    });
+
+    var warningsHtml = '';
+    if (result.warnings && result.warnings.length > 0) {
+      var wItems = result.warnings.slice(0, 8).map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('');
+      if (result.warnings.length > 8) {
+        wItems += '<li>… y ' + (result.warnings.length - 8) + ' avisos menores más.</li>';
+      }
+      warningsHtml =
+        '<div class="excel-warnings-box">' +
+          '<strong>ℹ️ Notas del análisis (todo es seguro, puedes completar lo que falte después):</strong>' +
+          '<ul>' + wItems + '</ul>' +
+        '</div>';
+    }
+
+    var modeHtml = showModeChoice
+      ? '<div class="excel-mode-choice">' +
+          '<strong style="font-size:0.8rem;">Ya tienes ' + existingSubsCount + ' asignaturas en tu cuenta. ¿Cómo quieres importar?</strong>' +
+          '<label><input type="radio" name="ex-mode" value="replace" checked style="accent-color:var(--accent);" /><span><strong>Sustituir</strong> mi expediente actual por el del Excel (se guardará una copia local de seguridad antes)</span></label>' +
+          '<label><input type="radio" name="ex-mode" value="append" style="accent-color:var(--accent);" /><span><strong>Añadir</strong> los cuatrimestres del Excel al final de los que ya tengo</span></label>' +
+        '</div>'
+      : '';
+
+    var html =
+      '<div class="modal-header">' +
+        '<h3 class="modal-title">📊 Vista previa del Excel — ' + esc(result.fileName || 'Excel') + '</h3>' +
+        '<button class="icon-btn" id="m-close">✕</button>' +
+      '</div>' +
+      '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px;">' +
+        '<span class="badge badge-success">' + st.quartersCount + (st.quartersCount === 1 ? ' cuatrimestre' : ' cuatrimestres') + '</span>' +
+        '<span class="badge badge-bonus">' + st.subjectsCount + ' asignaturas</span>' +
+        '<span class="badge badge-neutral">' + st.evaluationsCount + ' evaluaciones/subnotas</span>' +
+        (st.pendingNodesCount > 0 ? '<span class="badge badge-warning">' + st.pendingNodesCount + ' notas pendientes</span>' : '') +
+        (st.extraCreditsCount > 0 ? '<span class="badge badge-comp">+' + st.extraCreditsCount + ' crédito extra</span>' : '') +
+      '</div>' +
+      '<div class="excel-preview-list">' + quartersHtml + '</div>' +
+      warningsHtml +
+      modeHtml +
+      '<div class="modal-footer" style="justify-content:space-between;">' +
+        '<button type="button" class="btn btn-sm btn-secondary" id="ex-choose-other">Elegir otro archivo</button>' +
+        '<div style="display:flex;gap:8px;">' +
+          '<button type="button" class="btn btn-secondary" id="m-cancel">Cancelar</button>' +
+          '<button type="button" class="btn btn-primary" id="ex-confirm">✓ Importar datos</button>' +
+        '</div>' +
+      '</div>';
+
+    openModal(html, function (dialog) {
+      dialog.querySelector('#m-close').onclick = closeModal;
+      dialog.querySelector('#m-cancel').onclick = closeModal;
+      dialog.querySelector('#ex-choose-other').onclick = function () { triggerExcelFilePicker(fromOnboarding); };
+
+      dialog.querySelector('#ex-confirm').onclick = function () {
+        var modeEl = dialog.querySelector('input[name="ex-mode"]:checked');
+        var importMode = modeEl ? modeEl.value : 'replace';
+
+        // Safety dated snapshot of existing data before overwriting
+        if (existingSubsCount > 0) {
+          var curTheme = document.documentElement.getAttribute('data-theme') || 'light';
+          saveDatedSnapshot(state, curTheme, 'manual');
+        }
+
         pushUndo();
-        state = DefaultData.getDefaultData();
+        if (importMode === 'append' && existingSubsCount > 0) {
+          impState.quarters.forEach(function (q) {
+            state.quarters.push(clone(q));
+          });
+          if (impState.extraCredits && impState.extraCredits.length) {
+            impState.extraCredits.forEach(function (ec) {
+              state.extraCredits.push(clone(ec));
+            });
+          }
+        } else {
+          state = migrateState(clone(impState));
+        }
+
         draftGrades = {};
         simOverrides = {};
+        collapsedSubjects = {};
+        collapsedGroups = {};
         activeView = 'global';
-        saveState();
+        cloudCorruptedInfo = null;
+        saveState(true);
         closeModal();
         render();
-        showToast('Datos originales restaurados', 'success', 'Deshacer', undo);
+        showToast('📊 Excel importado: ' + st.quartersCount + ' cuatris y ' + st.subjectsCount + ' asignaturas', 'success', 'Deshacer', undo);
       };
-    });
+    }, true);
   }
 
   // =========================================================================
@@ -4320,11 +5258,10 @@
     } else if (tab === 'request') {
       formHtml =
         '<form id="auth-req-form">' +
-          '<div class="form-group"><label class="form-label">Tu nombre</label><input type="text" class="form-control" id="ar-name" required maxlength="80" placeholder="Ej: Oriol" /></div>' +
+          '<div class="form-group"><label class="form-label">Tu nombre</label><input type="text" class="form-control" id="ar-name" required maxlength="80" placeholder="Ej: Marc" /></div>' +
           '<div class="form-group"><label class="form-label">Correo electrónico</label><input type="email" class="form-control" id="ar-email" required autocomplete="email" placeholder="tu@correo.com" /></div>' +
-          '<div class="form-group"><label class="form-label">Contraseña (mín. 6 caracteres)</label><input type="password" class="form-control" id="ar-pass" required minlength="6" autocomplete="new-password" placeholder="Elige una contraseña segura" /></div>' +
           '<div class="form-group"><label class="form-label">Motivo / Grado (opcional)</label><input type="text" class="form-control" id="ar-reason" maxlength="300" placeholder="Ej: Compañero de clase, Aeroespacial..." /></div>' +
-          '<p style="font-size:0.75rem;color:var(--text-muted);margin:0 0 12px;">Tu solicitud quedará pendiente hasta que el administrador la apruebe.</p>' +
+          '<p style="font-size:0.76rem;color:var(--text-muted);margin:0 0 12px;">No necesitas contraseña todavía. Cuando el administrador apruebe tu solicitud, recibirás un correo para elegir tu contraseña y entrar.</p>' +
           '<button type="submit" class="btn btn-primary" id="ar-submit" style="width:100%;">Enviar solicitud de acceso</button>' +
         '</form>';
     } else {
@@ -4377,14 +5314,21 @@
           var btn = card.querySelector('#ar-submit');
           btn.disabled = true;
           btn.textContent = 'Enviando solicitud…';
-          global.UniCloud.requestAccount({
+          global.UniCloud.submitAccessRequest({
             displayName: card.querySelector('#ar-name').value,
             email: card.querySelector('#ar-email').value,
-            password: card.querySelector('#ar-pass').value,
             reason: card.querySelector('#ar-reason').value
-          }).catch(function (err) {
-            renderLoginGate(err.message);
-          });
+          })
+            .then(function (res) {
+              authFormTab = 'login';
+              renderLoginGate(
+                null,
+                '¡Solicitud enviada para ' + res.email + '! Cuando el administrador la apruebe, recibirás un correo con el enlace para crear tu contraseña y entrar.'
+              );
+            })
+            .catch(function (err) {
+              renderLoginGate(err.message);
+            });
         };
       } else {
         card.querySelector('#ares-back').onclick = function () {
@@ -4445,6 +5389,15 @@
         '<div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;">' +
           '<button type="button" class="btn btn-secondary" id="ag-logout">Cerrar sesión</button>' +
         '</div>';
+    } else if (evt.phase === 'not_approved') {
+      html =
+        renderAuthBrandHeader('Cuenta sin aprobación') +
+        '<div class="auth-status-icon warn">🔒</div>' +
+        '<h2 style="margin:0 0 8px;font-family:var(--font-display);font-size:1.2rem;">Acceso no aprobado todavía</h2>' +
+        '<p style="font-size:0.85rem;color:var(--text-secondary);margin-top:0;">' + esc(evt.error || 'Tu cuenta aún no ha sido aprobada por el administrador. Pide acceso primero desde la pestaña "Solicitar acceso".') + '</p>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;">' +
+          '<button type="button" class="btn btn-secondary" id="ag-logout">Volver al inicio de sesión</button>' +
+        '</div>';
     } else {
       html =
         renderAuthBrandHeader('Error de conexión') +
@@ -4452,12 +5405,15 @@
         '<h2 style="margin:0 0 8px;font-family:var(--font-display);font-size:1.15rem;">No se pudo cargar la sesión</h2>' +
         '<p style="font-size:0.84rem;color:var(--text-secondary);margin-top:0;">' + esc(evt.error || 'Error inesperado con Firebase.') + '</p>' +
         '<div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;">' +
-          '<button type="button" class="btn btn-primary" onclick="location.reload()">Reintentar</button>' +
+          '<button type="button" class="btn btn-primary" id="ag-retry">Reintentar</button>' +
           '<button type="button" class="btn btn-secondary" id="ag-logout">Cerrar sesión</button>' +
         '</div>';
     }
 
     showAuthGate(html, function (card) {
+      var retryBtn = card.querySelector('#ag-retry');
+      if (retryBtn) retryBtn.onclick = function () { window.location.reload(); };
+
       var logoutBtn = card.querySelector('#ag-logout');
       if (logoutBtn) logoutBtn.onclick = handleSignOut;
 
@@ -4500,6 +5456,25 @@
     var card = document.getElementById('account-mini-card');
     var bugBtn = document.getElementById('btn-bug-report');
     if (!card) return;
+
+    if (offlineReadOnly && offlineCacheMeta) {
+      var offName = offlineCacheMeta.displayName || 'Copia local';
+      var offEmail = offlineCacheMeta.email || 'Modo sin conexión';
+      var offInitial = offName.trim().charAt(0).toUpperCase() || 'U';
+      card.style.display = 'flex';
+      card.innerHTML =
+        '<div class="account-mini-left">' +
+          '<span class="account-avatar" style="background:linear-gradient(135deg,#d97706,#f59e0b);">' + esc(offInitial) + '</span>' +
+          '<div class="account-meta">' +
+            '<span class="account-name">' + esc(offName) + ' <span class="badge badge-warning" style="font-size:0.58rem;padding:0 4px;">Offline</span></span>' +
+            '<span class="account-email" title="' + esc(offEmail) + '">' + esc(offEmail) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="icon-btn" id="btn-sidebar-reconnect" title="Reintentar conexión con la nube" style="width:26px;height:26px;">🔄</button>';
+      card.querySelector('#btn-sidebar-reconnect').onclick = attemptReconnectToCloud;
+      if (bugBtn) bugBtn.style.display = 'none';
+      return;
+    }
 
     if (!cloudActive || !cloudProfile) {
       card.style.display = 'none';
@@ -4549,6 +5524,70 @@
     });
   }
 
+  function enterOfflineReadOnlyMode(reasonText) {
+    var cache = readOfflineCache();
+    if (!cache || !cache.state) {
+      offlineReadOnly = false;
+      offlineCacheMeta = null;
+      document.body.removeAttribute('data-offline');
+      renderAccountStatusGate({
+        phase: 'error',
+        error: (reasonText || 'Sin conexión a internet.') + ' Aún no hay ninguna copia guardada en este dispositivo. Conéctate una vez e inicia sesión para activar el modo sin conexión.'
+      });
+      return false;
+    }
+
+    offlineReadOnly = true;
+    cloudActive = false;
+    appMode = 'normal';
+    draftGrades = {};
+    simOverrides = {};
+    undoStack = [];
+    document.body.setAttribute('data-mode', 'normal');
+    document.body.setAttribute('data-offline', 'true');
+
+    state = migrateState(clone(cache.state));
+    if (cache.theme === 'dark' || cache.theme === 'light') {
+      applyTheme(cache.theme);
+    }
+
+    offlineCacheMeta = {
+      uid: cache.uid || null,
+      email: cache.email || '',
+      displayName: cache.displayName || 'Estudiante',
+      savedAt: cache.savedAt || null,
+      reasonText: reasonText || 'Sin conexión a internet'
+    };
+
+    // Persist a permanent dated recovery snapshot on offline opening (deduplicated per cache version)
+    saveDatedSnapshot(state, cache.theme || 'light', 'offline', {
+      uid: cache.uid,
+      email: cache.email,
+      sourceDate: cache.savedAt
+    });
+
+    hideAuthGate();
+    updateLockControlsUI();
+    updateAccountSidebarUI();
+    updateAdminBadgeUI();
+    render();
+    showToast('📡 Modo sin conexión (solo lectura) — copia del ' + formatIsoDate(cache.savedAt), 'warning');
+    return true;
+  }
+
+  function attemptReconnectToCloud() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      showToast('Sigues sin conexión a internet.', 'warning');
+      return;
+    }
+    showToast('🔄 Reconectando con la nube…', 'info');
+    if (global.UniCloud) {
+      global.UniCloud.retryConnection();
+    } else {
+      window.location.reload();
+    }
+  }
+
   function handleSignOut() {
     if (countDraftChanges() > 0) {
       if (!confirm('Tienes notas de prueba sin guardar. ¿Cerrar sesión de todas formas?')) return;
@@ -4556,9 +5595,15 @@
     draftGrades = {};
     simOverrides = {};
     cloudActive = false;
+    offlineReadOnly = false;
+    offlineCacheMeta = null;
+    cloudCorruptedInfo = null;
     cloudUser = null;
     cloudProfile = null;
     adminBadgeCounts = { pendingUsers: 0, openBugs: 0 };
+    document.body.removeAttribute('data-offline');
+    try { localStorage.removeItem(OFFLINE_CACHE_KEY); } catch (e) {}
+    updateLockControlsUI();
     updateAccountSidebarUI();
     updateAdminBadgeUI();
     if (global.UniCloud) {
@@ -4569,27 +5614,46 @@
   function handleCloudEvent(evt) {
     if (evt.phase === 'unconfigured') {
       cloudActive = false;
+      offlineReadOnly = false;
+      document.body.removeAttribute('data-offline');
       hideAuthGate();
       state = loadState();
+      updateLockControlsUI();
       updateAccountSidebarUI();
       render();
       return;
     }
 
+    if (evt.phase === 'offline_error') {
+      enterOfflineReadOnlyMode(evt.error || 'No se pudo conectar con Firebase.');
+      return;
+    }
+
     if (evt.phase === 'signed_out') {
       cloudActive = false;
+      offlineReadOnly = false;
+      offlineCacheMeta = null;
+      cloudCorruptedInfo = null;
       cloudUser = null;
       cloudProfile = null;
       draftGrades = {};
       simOverrides = {};
+      document.body.removeAttribute('data-offline');
+      updateLockControlsUI();
       updateAccountSidebarUI();
       updateAdminBadgeUI();
       renderLoginGate();
       return;
     }
 
-    if (evt.phase === 'verify_admin_email' || evt.phase === 'pending' || evt.phase === 'rejected' || evt.phase === 'banned' || evt.phase === 'error') {
+    if (evt.phase === 'verify_admin_email' || evt.phase === 'pending' || evt.phase === 'rejected' || evt.phase === 'banned' || evt.phase === 'not_approved' || evt.phase === 'error') {
+      if (evt.phase === 'error' && readOfflineCache() && (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        enterOfflineReadOnlyMode(evt.error);
+        return;
+      }
       cloudActive = false;
+      offlineReadOnly = false;
+      document.body.removeAttribute('data-offline');
       cloudUser = evt.user || null;
       cloudProfile = evt.profile || null;
       updateAccountSidebarUI();
@@ -4604,6 +5668,11 @@
     }
 
     if (evt.phase === 'approved') {
+      var wasOffline = offlineReadOnly;
+      offlineReadOnly = false;
+      offlineCacheMeta = null;
+      document.body.removeAttribute('data-offline');
+
       cloudActive = true;
       cloudUser = evt.user;
       cloudProfile = evt.profile;
@@ -4612,31 +5681,48 @@
       undoStack = [];
       activeView = 'global';
 
-      if (evt.cloudData && evt.cloudData.state) {
+      var showFirstTimeOnboarding = false;
+      if (evt.cloudData && evt.cloudData.corrupted) {
+        cloudCorruptedInfo = evt.cloudData.rawError || 'Los datos en la nube no tienen un formato válido.';
+        state = DefaultData.getBlankUserData();
+        cloudSyncState = 'error';
+      } else if (evt.cloudData && evt.cloudData.state) {
+        // Cloud ALWAYS takes precedence over local device cache when online
+        cloudCorruptedInfo = null;
         state = migrateState(evt.cloudData.state);
-        if (evt.cloudData.theme === 'dark' || evt.cloudData.theme === 'light') {
-          applyTheme(evt.cloudData.theme);
-        }
+        var cloudTheme = (evt.cloudData.theme === 'dark' || evt.cloudData.theme === 'light')
+          ? evt.cloudData.theme
+          : (document.documentElement.getAttribute('data-theme') || 'light');
+        applyTheme(cloudTheme);
         cloudSyncState = 'synced';
+        persistOfflineCache(state, cloudTheme, cloudProfile, cloudUser);
+        saveDatedSnapshot(state, cloudTheme, 'cloud_sync');
+        if (wasOffline) {
+          showToast('☁️ Reconectado — usando los datos actualizados de la nube', 'success');
+        }
       } else {
+        cloudCorruptedInfo = null;
         if (evt.profile.role === 'admin') {
           state = loadLocalCache(STORAGE_KEY) || DefaultData.getDefaultData();
           showToast('☁️ Subiendo tu expediente inicial (Q1–Q3) a tu cuenta en la nube…', 'success');
         } else {
           state = DefaultData.getBlankUserData();
-          showToast('¡Bienvenido a UniNotas! Empieza añadiendo tus asignaturas.', 'success');
+          showFirstTimeOnboarding = true;
         }
         saveState(true);
       }
 
       hideAuthGate();
+      updateLockControlsUI();
       updateAccountSidebarUI();
       refreshAdminBadges();
       render();
 
-      var curQName = state.quarters.length ? state.quarters[state.quarters.length - 1].name : 'actual';
-      var lockSub = document.getElementById('lock-sub');
-      if (lockSub && appMode === 'normal') lockSub.textContent = 'Solo notas en ' + curQName + ' · pulsa para editar todo';
+      if (cloudCorruptedInfo) {
+        openBackupModal();
+      } else if (showFirstTimeOnboarding) {
+        openFirstLoginWelcomeModal();
+      }
     }
   }
 
@@ -4703,10 +5789,18 @@
     document.getElementById('import-file-input').addEventListener('change', function (e) {
       var file = e.target.files && e.target.files[0];
       if (!file) return;
+      if (offlineReadOnly) {
+        showToast('📡 Modo sin conexión (solo lectura): reconecta para importar.', 'warning');
+        return;
+      }
+      if (typeof file.size === 'number' && file.size > 1024 * 1024) {
+        showToast('El archivo JSON supera el tamaño máximo permitido (1 MB).', 'warning');
+        return;
+      }
       var reader = new FileReader();
       reader.onload = function (evt) {
         try {
-          var parsed = JSON.parse(evt.target.result);
+          var parsed = safeJsonParse(evt.target.result);
           if (!parsed || !Array.isArray(parsed.quarters) || !parsed.settings) throw new Error('Formato inválido');
           pushUndo();
           state = migrateState(parsed);
@@ -4724,9 +5818,53 @@
       reader.readAsText(file);
     });
 
+    var excelInput = document.getElementById('import-excel-input');
+    if (excelInput) {
+      excelInput.addEventListener('change', function (e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        handleExcelFileSelected(file);
+      });
+    }
+
     var cfg = global.UNINOTAS_FIREBASE_CONFIG;
     var hasKeys = Boolean(cfg && cfg.apiKey && cfg.projectId && cfg.appId && cfg.authDomain);
+
+    // Register network-first Service Worker so GitHub Pages can open offline too
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch(function (err) {
+        console.warn('SW registration skipped:', err);
+      });
+    }
+
     if (hasKeys && window.location.protocol !== 'file:') {
+      window.addEventListener('online', function () {
+        if (offlineReadOnly) {
+          showToast('🌐 Conexión recuperada — cargando datos de la nube…', 'info');
+          attemptReconnectToCloud();
+        }
+      });
+
+      window.addEventListener('offline', function () {
+        if (cloudActive) {
+          var themeNow = document.documentElement.getAttribute('data-theme') || 'light';
+          var existingCache = readOfflineCache();
+          if (existingCache && existingCache.state) {
+            saveDatedSnapshot(existingCache.state, existingCache.theme || themeNow, 'offline', {
+              uid: existingCache.uid,
+              email: existingCache.email,
+              sourceDate: existingCache.savedAt
+            });
+          }
+          enterOfflineReadOnlyMode('Se perdió la conexión a internet');
+        }
+      });
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        enterOfflineReadOnlyMode('Sin conexión a internet');
+        return;
+      }
+
       showAuthGate(
         renderAuthBrandHeader('Conectando con tu cuenta…') +
         '<div class="spinner-ring"></div>' +
@@ -4744,12 +5882,14 @@
         window.addEventListener('unicloud:ready', bootCloud, { once: true });
         setTimeout(function () {
           if (!cloudBooted && !global.UniCloud) {
-            renderAccountStatusGate({
-              phase: 'error',
-              error: 'No se pudo cargar el SDK de Firebase (comprueba tu conexión a internet o recarga la página).'
-            });
+            if (!enterOfflineReadOnlyMode('No se pudo conectar con Firebase')) {
+              renderAccountStatusGate({
+                phase: 'error',
+                error: 'No se pudo cargar el SDK de Firebase (comprueba tu conexión a internet o recarga la página).'
+              });
+            }
           }
-        }, 12000);
+        }, 10000);
       }
     } else {
       render();

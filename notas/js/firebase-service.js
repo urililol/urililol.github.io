@@ -2,11 +2,12 @@
  * UniNotas — Firebase Modular Web SDK Service (Auth + Cloud Firestore)
  * Compatible directly with GitHub Pages (zero build step via official gstatic CDN).
  */
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import {
   getAuth,
   setPersistence,
   browserLocalPersistence,
+  inMemoryPersistence,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -19,6 +20,7 @@ import {
   getFirestore,
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -33,6 +35,34 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 const ADMIN_EMAIL = String(window.UNINOTAS_ADMIN_EMAIL || 'oriolsanbar@gmail.com').trim().toLowerCase();
+const MAX_CLOUD_JSON_CHARS = 490000;
+const ACCESS_REQ_COOLDOWN_KEY = 'uninotas_req_cooldown_v1';
+const BUG_REPORT_COOLDOWN_KEY = 'uninotas_bug_cooldown_v1';
+
+function safeJsonParse(raw) {
+  return JSON.parse(raw, function (key, value) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      return undefined;
+    }
+    return value;
+  });
+}
+
+function checkCooldown(storageKey, cooldownMs, friendlyMsg) {
+  try {
+    const prev = Number(localStorage.getItem(storageKey) || 0);
+    if (prev && (Date.now() - prev) < cooldownMs) {
+      const waitSec = Math.ceil((cooldownMs - (Date.now() - prev)) / 1000);
+      throw new Error(friendlyMsg + ' (' + waitSec + 's)');
+    }
+  } catch (e) {
+    if (e && e.message && e.message.indexOf(friendlyMsg) === 0) throw e;
+  }
+}
+
+function markCooldown(storageKey) {
+  try { localStorage.setItem(storageKey, String(Date.now())); } catch (e) {}
+}
 
 function isConfigReady(cfg) {
   return Boolean(cfg && cfg.apiKey && cfg.projectId && cfg.appId && cfg.authDomain);
@@ -90,6 +120,48 @@ function isBootstrapAdminUser(user) {
   );
 }
 
+function isNetworkOrOfflineError(err) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const code = String((err && err.code) || '').toLowerCase();
+  const msg = String((err && err.message) || '').toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'failed-precondition' ||
+    code === 'auth/network-request-failed' ||
+    msg.indexOf('offline') !== -1 ||
+    msg.indexOf('network') !== -1 ||
+    msg.indexOf('failed to get document because the client is offline') !== -1 ||
+    msg.indexOf('failed to fetch') !== -1
+  );
+}
+
+function generateStrongRandomPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-';
+  const bytes = new Uint8Array(32);
+  if (window.crypto && window.crypto.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += chars[bytes[i] % chars.length];
+  return out;
+}
+
+async function sendPasswordSetupEmail(authInstance, email) {
+  const continueUrl = window.location.origin + window.location.pathname;
+  try {
+    await sendPasswordResetEmail(authInstance, email, { url: continueUrl });
+  } catch (err) {
+    const code = (err && err.code) || '';
+    if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri' || code === 'auth/missing-continue-uri') {
+      await sendPasswordResetEmail(authInstance, email);
+    } else {
+      throw err;
+    }
+  }
+}
+
 async function ensureUserProfileDoc(user, extra) {
   if (inFlightProfilePromise && inFlightProfileUid === user.uid) {
     return inFlightProfilePromise;
@@ -97,7 +169,7 @@ async function ensureUserProfileDoc(user, extra) {
   inFlightProfileUid = user.uid;
   inFlightProfilePromise = (async function () {
     const userRef = doc(db, 'users', user.uid);
-    const snap = await getDoc(userRef);
+    const snap = await getDocFromServer(userRef);
     const isBootAdmin = isBootstrapAdminUser(user);
     const userEmailLower = (user.email || '').trim().toLowerCase();
     const pendingMeta = (pendingRegistrationMeta && pendingRegistrationMeta.email === userEmailLower)
@@ -106,22 +178,40 @@ async function ensureUserProfileDoc(user, extra) {
     const meta = extra || pendingMeta || null;
 
     if (!snap.exists()) {
-      const rawName = (meta && meta.displayName) || user.displayName || (user.email ? user.email.split('@')[0] : 'Estudiante');
+      let reqData = null;
+      if (!isBootAdmin && userEmailLower && user.emailVerified === true) {
+        try {
+          const reqSnap = await getDocFromServer(doc(db, 'accessRequests', userEmailLower));
+          if (reqSnap.exists()) reqData = reqSnap.data();
+        } catch (e) {}
+      }
+      const isPreApproved = Boolean(reqData && reqData.status === 'approved' && user.emailVerified === true);
+      if (!isBootAdmin && !isPreApproved) {
+        const err = new Error('Tu cuenta aún no ha sido aprobada por el administrador.');
+        err.code = 'uninotas/not-approved';
+        throw err;
+      }
+      const rawName = (meta && meta.displayName) || (reqData && reqData.displayName) || user.displayName || (user.email ? user.email.split('@')[0] : 'Estudiante');
       const displayName = String(rawName).trim().slice(0, 80) || 'Estudiante';
-      const reason = (meta && meta.reason) ? String(meta.reason).trim().slice(0, 300) : '';
+      const reason = (meta && meta.reason)
+        ? String(meta.reason).trim().slice(0, 300)
+        : ((reqData && reqData.reason) ? String(reqData.reason).trim().slice(0, 300) : '');
       const payload = {
         uid: user.uid,
         email: user.email || '',
         displayName: displayName,
         reason: reason,
         role: isBootAdmin ? 'admin' : 'user',
-        status: isBootAdmin ? 'approved' : 'pending',
+        status: (isBootAdmin || isPreApproved) ? 'approved' : 'pending',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         lastSeenAt: serverTimestamp(),
         summary: { quartersCount: 0, subjectsCount: 0, approvedCredits: 0 }
       };
       await setDoc(userRef, payload);
+      if (isPreApproved && !user.displayName && displayName) {
+        try { await updateProfile(user, { displayName: displayName }); } catch (e) {}
+      }
       if (pendingMeta) pendingRegistrationMeta = null;
       return Object.assign({}, payload, { createdAt: new Date(), updatedAt: new Date() });
     }
@@ -152,15 +242,18 @@ async function ensureUserProfileDoc(user, extra) {
 
 async function loadCloudUserData(uid) {
   const dataRef = doc(db, 'userData', uid);
-  const snap = await getDoc(dataRef);
+  const snap = await getDocFromServer(dataRef);
   if (!snap.exists()) return null;
   const docData = snap.data();
   let parsed = null;
   try {
-    parsed = JSON.parse(docData.dataJson);
+    parsed = safeJsonParse(docData.dataJson);
+    if (!parsed || !Array.isArray(parsed.quarters) || !parsed.settings) {
+      return { corrupted: true, rawError: 'Estructura de datos inválida en la nube.' };
+    }
   } catch (e) {
     console.warn('Invalid cloud JSON payload:', e);
-    return null;
+    return { corrupted: true, rawError: e.message || 'JSON corrupto en la nube.' };
   }
   return {
     state: parsed,
@@ -232,7 +325,12 @@ function attachUserSession(user) {
             } catch (err) {
               console.error('Error loading userData from Firestore:', err);
               if (authStateCallback) {
-                authStateCallback({ phase: 'error', user: user, profile: profile, error: err.message || 'No se pudieron cargar tus datos de la nube.' });
+                authStateCallback({
+                  phase: isNetworkOrOfflineError(err) ? 'offline_error' : 'error',
+                  user: user,
+                  profile: profile,
+                  error: err.message || 'No se pudieron cargar tus datos de la nube.'
+                });
               }
             }
           } else {
@@ -245,15 +343,34 @@ function attachUserSession(user) {
         function (err) {
           console.error('Profile listener error:', err);
           if (authStateCallback) {
-            authStateCallback({ phase: 'error', user: user, error: err.message || 'Error de permisos en Firestore.' });
+            authStateCallback({
+              phase: isNetworkOrOfflineError(err) ? 'offline_error' : 'error',
+              user: user,
+              error: err.message || 'Error de permisos en Firestore.'
+            });
           }
         }
       );
     })
     .catch(function (err) {
       console.error('Error ensuring user profile:', err);
+      const code = String((err && err.code) || '').toLowerCase();
+      if (code === 'uninotas/not-approved' || code === 'permission-denied') {
+        if (authStateCallback) {
+          authStateCallback({
+            phase: 'not_approved',
+            user: user,
+            error: 'Esta cuenta no tiene acceso aprobado. Solicita acceso primero desde la pestaña "Solicitar acceso".'
+          });
+        }
+        return;
+      }
       if (authStateCallback) {
-        authStateCallback({ phase: 'error', user: user, error: err.message || 'No se pudo comprobar tu perfil.' });
+        authStateCallback({
+          phase: isNetworkOrOfflineError(err) ? 'offline_error' : 'error',
+          user: user,
+          error: err.message || 'No se pudo comprobar tu perfil.'
+        });
       }
     });
 }
@@ -316,7 +433,7 @@ const UniCloud = {
       }
       try {
         await user.reload();
-        if (user.email && user.email.trim().toLowerCase() === ADMIN_EMAIL && user.emailVerified) {
+        if (user.emailVerified) {
           await user.getIdToken(true);
         }
       } catch (e) {
@@ -331,6 +448,43 @@ const UniCloud = {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
       return cred.user;
     } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  },
+
+  // Passwordless access request: user only enters name, email & optional reason; sets password via email link once approved
+  submitAccessRequest: async function (opts) {
+    checkCooldown(ACCESS_REQ_COOLDOWN_KEY, 30000, 'Espera unos segundos antes de enviar otra solicitud');
+    const emailLower = String((opts && opts.email) || '').trim().toLowerCase();
+    const displayName = String((opts && opts.displayName) || '').trim().slice(0, 80);
+    const reason = String((opts && opts.reason) || '').trim().slice(0, 300);
+
+    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(emailLower)) {
+      throw new Error('Introduce un correo electrónico válido.');
+    }
+    if (!displayName) {
+      throw new Error('Introduce tu nombre.');
+    }
+    if (emailLower === ADMIN_EMAIL) {
+      throw new Error('Este correo es el del administrador. Inicia sesión directamente desde la pestaña "Iniciar sesión".');
+    }
+
+    try {
+      await setDoc(doc(db, 'accessRequests', emailLower), {
+        email: emailLower,
+        displayName: displayName,
+        reason: reason,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      markCooldown(ACCESS_REQ_COOLDOWN_KEY);
+      return { email: emailLower, displayName: displayName };
+    } catch (err) {
+      const code = String((err && err.code) || '').toLowerCase();
+      if (code === 'permission-denied') {
+        throw new Error('Ya existe una solicitud registrada con ese correo. Si ya fue aprobada, revisa tu bandeja de entrada o inicia sesión.');
+      }
       throw new Error(mapAuthError(err));
     }
   },
@@ -387,6 +541,32 @@ const UniCloud = {
     return Boolean(auth.currentUser.emailVerified);
   },
 
+  retryConnection: async function () {
+    if (!initialized || !auth) {
+      if (authStateCallback) {
+        await this.init(authStateCallback);
+      }
+      return;
+    }
+    const u = auth.currentUser;
+    if (!u) {
+      if (authStateCallback) authStateCallback({ phase: 'signed_out' });
+      return;
+    }
+    try {
+      await u.reload();
+      if (u.email && u.email.trim().toLowerCase() === ADMIN_EMAIL && u.emailVerified) {
+        await u.getIdToken(true);
+      }
+    } catch (e) {
+      if (isNetworkOrOfflineError(e)) {
+        if (authStateCallback) authStateCallback({ phase: 'offline_error', user: u, error: 'Sin conexión a internet.' });
+        return;
+      }
+    }
+    attachUserSession(auth.currentUser || u);
+  },
+
   sendPasswordReset: async function (email) {
     try {
       await sendPasswordResetEmail(auth, email.trim());
@@ -408,8 +588,8 @@ const UniCloud = {
 
     const uid = currentUser.uid;
     const dataJson = JSON.stringify(stateObj);
-    if (dataJson.length > 690000) {
-      throw new Error('El expediente excede el tamaño máximo permitido.');
+    if (dataJson.length > MAX_CLOUD_JSON_CHARS) {
+      throw new Error('El expediente excede el tamaño máximo permitido (500 KB).');
     }
 
     const dataRef = doc(db, 'userData', uid);
@@ -448,6 +628,7 @@ const UniCloud = {
   // --- Bug Reports (Approved Users) ---
   submitBugReport: async function (report) {
     if (!db || !currentUser || !currentProfile) throw new Error('Debes iniciar sesión.');
+    checkCooldown(BUG_REPORT_COOLDOWN_KEY, 25000, 'Espera unos segundos antes de enviar otro reporte');
     const title = String(report.title || '').trim().slice(0, 120);
     const description = String(report.description || '').trim().slice(0, 2000);
     const category = ['bug', 'sugerencia', 'otro'].includes(report.category) ? report.category : 'bug';
@@ -467,6 +648,7 @@ const UniCloud = {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
+    markCooldown(BUG_REPORT_COOLDOWN_KEY);
   },
 
   listMyBugReports: async function () {
@@ -512,6 +694,13 @@ const UniCloud = {
     if (currentUser && targetUid === currentUser.uid) {
       throw new Error('No puedes expulsar tu propia cuenta.');
     }
+    let targetEmail = null;
+    try {
+      const uSnap = await getDocFromServer(doc(db, 'users', targetUid));
+      if (uSnap.exists() && uSnap.data().email) {
+        targetEmail = String(uSnap.data().email).trim().toLowerCase();
+      }
+    } catch (e) {}
     if (wipeData) {
       try { await deleteDoc(doc(db, 'userData', targetUid)); } catch (e) {}
     }
@@ -523,6 +712,14 @@ const UniCloud = {
       payload.summary = { quartersCount: 0, subjectsCount: 0, approvedCredits: 0 };
     }
     await updateDoc(doc(db, 'users', targetUid), payload);
+    if (targetEmail) {
+      try {
+        await updateDoc(doc(db, 'accessRequests', targetEmail), {
+          status: 'rejected',
+          updatedAt: serverTimestamp()
+        });
+      } catch (e) {}
+    }
   },
 
   adminRemoveUserCompletely: async function (targetUid) {
@@ -530,8 +727,18 @@ const UniCloud = {
     if (currentUser && targetUid === currentUser.uid) {
       throw new Error('No puedes eliminar tu propia cuenta de administrador.');
     }
+    let targetEmail = null;
+    try {
+      const uSnap = await getDocFromServer(doc(db, 'users', targetUid));
+      if (uSnap.exists() && uSnap.data().email) {
+        targetEmail = String(uSnap.data().email).trim().toLowerCase();
+      }
+    } catch (e) {}
     try { await deleteDoc(doc(db, 'userData', targetUid)); } catch (e) {}
     await deleteDoc(doc(db, 'users', targetUid));
+    if (targetEmail) {
+      try { await deleteDoc(doc(db, 'accessRequests', targetEmail)); } catch (e) {}
+    }
   },
 
   adminListBugReports: async function () {
@@ -556,14 +763,88 @@ const UniCloud = {
     await deleteDoc(doc(db, 'bugReports', reportId));
   },
 
+  // --- Admin Panel: Passwordless Access Requests & Invitations ---
+  adminListAccessRequests: async function () {
+    if (!this.isAdmin()) throw new Error('Solo el administrador puede ver las solicitudes.');
+    const snap = await getDocs(collection(db, 'accessRequests'));
+    const list = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+    list.sort(function (a, b) { return tsMs(b.createdAt) - tsMs(a.createdAt); });
+    return list;
+  },
+
+  adminApproveAccessRequest: async function (reqObj) {
+    if (!this.isAdmin()) throw new Error('Permiso denegado.');
+    const emailLower = String((reqObj && reqObj.email) || '').trim().toLowerCase();
+    const displayName = String((reqObj && reqObj.displayName) || '').trim().slice(0, 80) || emailLower.split('@')[0];
+    if (!emailLower) throw new Error('Correo de solicitud inválido.');
+
+    // 1. Mark request approved in Firestore
+    await updateDoc(doc(db, 'accessRequests', emailLower), {
+      status: 'approved',
+      inviteSentAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    // 2. Provision Auth account via an isolated in-memory secondary app & email password-setup link
+    const secAppName = 'uninotas_invite_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const secApp = initializeApp(window.UNINOTAS_FIREBASE_CONFIG, secAppName);
+    let alreadyExisted = false;
+    try {
+      const secAuth = getAuth(secApp);
+      await setPersistence(secAuth, inMemoryPersistence);
+      try {
+        const cred = await createUserWithEmailAndPassword(secAuth, emailLower, generateStrongRandomPassword());
+        try { await updateProfile(cred.user, { displayName: displayName }); } catch (e) {}
+        await fbSignOut(secAuth);
+      } catch (createErr) {
+        if (createErr && createErr.code === 'auth/email-already-in-use') {
+          alreadyExisted = true;
+        } else {
+          throw new Error(mapAuthError(createErr));
+        }
+      }
+      await sendPasswordSetupEmail(secAuth, emailLower);
+    } finally {
+      try { await deleteApp(secApp); } catch (e) {}
+    }
+
+    return { email: emailLower, alreadyExisted: alreadyExisted };
+  },
+
+  adminResendInviteEmail: async function (email) {
+    if (!this.isAdmin()) throw new Error('Permiso denegado.');
+    const emailLower = String(email || '').trim().toLowerCase();
+    await sendPasswordSetupEmail(auth, emailLower);
+    try {
+      await updateDoc(doc(db, 'accessRequests', emailLower), {
+        inviteSentAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    } catch (e) {}
+  },
+
+  adminRejectAccessRequest: async function (emailId) {
+    if (!this.isAdmin()) throw new Error('Permiso denegado.');
+    await updateDoc(doc(db, 'accessRequests', String(emailId).toLowerCase()), {
+      status: 'rejected',
+      updatedAt: serverTimestamp()
+    });
+  },
+
+  adminDeleteAccessRequest: async function (emailId) {
+    if (!this.isAdmin()) throw new Error('Permiso denegado.');
+    await deleteDoc(doc(db, 'accessRequests', String(emailId).toLowerCase()));
+  },
+
   adminGetBadgeCounts: async function () {
     if (!this.isAdmin()) return { pendingUsers: 0, openBugs: 0 };
     try {
-      const [uSnap, bSnap] = await Promise.all([
+      const [uSnap, rSnap, bSnap] = await Promise.all([
         getDocs(query(collection(db, 'users'), where('status', '==', 'pending'))),
+        getDocs(query(collection(db, 'accessRequests'), where('status', '==', 'pending'))),
         getDocs(query(collection(db, 'bugReports'), where('status', '==', 'open')))
       ]);
-      return { pendingUsers: uSnap.size, openBugs: bSnap.size };
+      return { pendingUsers: uSnap.size + rSnap.size, openBugs: bSnap.size };
     } catch (e) {
       return { pendingUsers: 0, openBugs: 0 };
     }
