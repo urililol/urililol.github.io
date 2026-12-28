@@ -7,6 +7,7 @@ const GameEngine = (() => {
   const { DICE_DEFS, OFFENSE_MAP, DEFENSE_MAP, MATCHUP_MATRIX, TEAM_DICE_IDS, getTeamById, createDeck, shuffle } = window.GAME_DATA;
 
   let forcedRolls = [];
+  let stagedRolls = [];
 
   function setForcedRolls(list) {
     forcedRolls = Array.isArray(list) ? list.slice() : [];
@@ -14,6 +15,14 @@ const GameEngine = (() => {
 
   function clearForcedRolls() {
     forcedRolls = [];
+  }
+
+  function setStagedRolls(list) {
+    stagedRolls = Array.isArray(list) ? list.slice() : [];
+  }
+
+  function clearStagedRolls() {
+    stagedRolls = [];
   }
 
   function rollDie(dieId, ownerTeam = null, state = null) {
@@ -28,6 +37,19 @@ const GameEngine = (() => {
       state.teamProfiles[ownerTeam].dice &&
       state.teamProfiles[ownerTeam].dice[dieId];
     const faces = useTeamFaces ? state.teamProfiles[ownerTeam].dice[dieId] : def.faces;
+
+    if (stagedRolls.length > 0) {
+      const isTeamDie = TEAM_DICE_IDS && TEAM_DICE_IDS.includes(dieId);
+      const sIdx = stagedRolls.findIndex(entry =>
+        entry &&
+        entry.dieId === dieId &&
+        (!isTeamDie || entry.ownerTeam === undefined || entry.ownerTeam === null || ownerTeam === null || entry.ownerTeam === ownerTeam)
+      );
+      if (sIdx >= 0) {
+        const [picked] = stagedRolls.splice(sIdx, 1);
+        return { dieId, value: picked.value, cssClass: def.cssClass, name: def.name, ownerTeam };
+      }
+    }
 
     if (forcedRolls.length > 0) {
       const idxFound = forcedRolls.findIndex(entry => {
@@ -190,6 +212,13 @@ const GameEngine = (() => {
   }
 
   function rollD20() {
+    if (stagedRolls.length > 0) {
+      const sIdx = stagedRolls.findIndex(entry => entry && entry.dieId === 'D20');
+      if (sIdx >= 0) {
+        const [picked] = stagedRolls.splice(sIdx, 1);
+        return { dieId: 'D20', value: picked.value, cssClass: 'die-d20', name: 'Dado d20', ownerTeam: null };
+      }
+    }
     if (forcedRolls.length > 0) {
       const idxFound = forcedRolls.findIndex(entry => entry && typeof entry === 'object' && entry.dieId === 'D20' && entry.value >= 1 && entry.value <= 20);
       if (idxFound >= 0) {
@@ -1923,9 +1952,12 @@ const GameEngine = (() => {
     canDefenseStopRunBurn,
     computePenaltyYards,
     rollDie,
+    rollSinglePreviewDie: (dieId, ownerTeam = null, s = null) => rollDie(dieId, ownerTeam, s),
     rollD20,
     setForcedRolls,
     clearForcedRolls,
+    setStagedRolls,
+    clearStagedRolls,
     revealPassDevice,
     performCoinToss,
     startKickoff,

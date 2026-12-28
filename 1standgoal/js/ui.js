@@ -35,6 +35,396 @@
   let currentPbPlayId = 'HB_DIVE';
   let activeTimeoutTeam = null;
 
+  // Interactive Dice Roll Mode ('all' | 'one') & Step-by-Step Staging
+  const ROLL_MODE_KEY = 'fg_roll_mode_v1';
+  let rollMode = (() => {
+    try {
+      const saved = localStorage.getItem(ROLL_MODE_KEY);
+      return saved === 'one' ? 'one' : 'all';
+    } catch (_) {
+      return 'all';
+    }
+  })();
+  let activeStage = null;
+  let rollAnimLock = false;
+  let rollTimers = [];
+  let rollIntervals = [];
+
+  function setRollMode(mode) {
+    rollMode = mode === 'one' ? 'one' : 'all';
+    try { localStorage.setItem(ROLL_MODE_KEY, rollMode); } catch (_) {}
+    renderDicePanel();
+  }
+
+  function clearRollTimers() {
+    rollTimers.forEach(id => clearTimeout(id));
+    rollIntervals.forEach(id => clearInterval(id));
+    rollTimers = [];
+    rollIntervals = [];
+    rollAnimLock = false;
+  }
+
+  function resetDiceStage() {
+    clearRollTimers();
+    activeStage = null;
+    if (E && E.clearStagedRolls) E.clearStagedRolls();
+  }
+
+  function ensureRollModeBar() {
+    const tray = $('dice-tray');
+    if (!tray || !tray.parentElement) return null;
+    let bar = $('roll-mode-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'roll-mode-bar';
+      bar.className = 'roll-mode-bar';
+      bar.innerHTML = `
+        <span class="rmb-label">Modo tirada:</span>
+        <div class="rmb-toggle" role="group" aria-label="Modo de lanzamiento de dados">
+          <button type="button" class="rmb-btn" data-roll-mode="all">⚡ Todos</button>
+          <button type="button" class="rmb-btn" data-roll-mode="one">👆 Uno a uno</button>
+        </div>
+        <span class="rmb-hint"></span>
+      `;
+      tray.parentElement.insertBefore(bar, tray);
+      bar.querySelectorAll('.rmb-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          S.playClick();
+          setRollMode(btn.dataset.rollMode);
+        });
+      });
+    }
+    bar.querySelectorAll('.rmb-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.rollMode === rollMode);
+    });
+    const hint = bar.querySelector('.rmb-hint');
+    if (hint) {
+      hint.textContent = activeStage
+        ? 'Toca cualquier dado para elegir el orden'
+        : (rollMode === 'one' ? 'Elige el orden tocando cada dado' : 'Lanza todos en cascada 3D');
+    }
+    return bar;
+  }
+
+  function getDiePoolOwner(dieId) {
+    if (!state) return null;
+    if (dieId === 'D') return E.oppOf(state.offenseTeam);
+    if (DICE_DEFS[dieId] && DICE_DEFS[dieId].kind === 'yardage') return state.offenseTeam;
+    return null;
+  }
+
+  function getDieMood(dieId, value, ownerTeam = null) {
+    if (dieId === 'P') {
+      if (value === 'BREAKAWAY' || value === 'HAIL' || value === 'MARY') return 'gold';
+      if (value === 'X' || value === 'T' || value === 'FLAG') return 'danger';
+      return 'normal';
+    }
+    if (dieId === 'REF') {
+      if (value === 'T' || value === 'X' || value === 'O') return 'danger';
+      if (value === 'D' || value === 'HAIL' || value === 'MARY') return 'good';
+      return 'normal';
+    }
+    if (dieId === 'PEN') {
+      if (value === '15') return 'danger';
+      return 'normal';
+    }
+    if (dieId === 'D') {
+      if (value <= -4) return 'danger';
+      if (value >= 0) return 'good';
+      return 'normal';
+    }
+    if (dieId === 'D20') {
+      if (value === 20) return 'gold';
+      if (value >= 15) return 'good';
+      if (value <= 4) return 'danger';
+      return 'normal';
+    }
+    if (typeof value === 'number' && DICE_DEFS[dieId]) {
+      const faces = getTeamDieFaces(ownerTeam || 'DEFAULT', dieId);
+      const maxVal = Math.max(...faces);
+      if (value === maxVal && maxVal >= 7) return 'gold';
+      if (value === maxVal) return 'good';
+    }
+    return 'normal';
+  }
+
+  function makeStageKey() {
+    if (!state) return '';
+    return [
+      state.phase,
+      state.half,
+      state.down,
+      state.ballPos,
+      state.offenseTeam,
+      state.breakawayActive ? 1 : 0,
+      state.breakawayStreak || 0,
+      state.pendingDicePool ? state.pendingDicePool.join(',') : '',
+      state.selectedOffCard ? state.selectedOffCard.uid : '',
+      state.selectedDefCard ? state.selectedDefCard.uid : '',
+    ].join('|');
+  }
+
+  function buildStageForCurrentPhase() {
+    if (!state) return null;
+    if (state.phase === 'READY_TO_ROLL' && state.pendingDicePool && state.pendingDicePool.length > 0) {
+      return {
+        key: makeStageKey(),
+        label: state.breakawayActive ? 'BREAKAWAY' : 'JUGADA',
+        canShowPartialYards: true,
+        items: state.pendingDicePool.map(dieId => ({
+          dieId,
+          ownerTeam: getDiePoolOwner(dieId),
+          rolled: false,
+          value: null,
+          animState: 'idle',
+          mood: 'normal',
+        })),
+        commitFn: () => E.rollPlayDice(state),
+      };
+    }
+    if (state.phase === 'PENALTY_ROLL') {
+      return {
+        key: makeStageKey(),
+        label: 'PENALIZACIÓN',
+        canShowPartialYards: false,
+        items: ['REF', 'PEN'].map(dieId => ({
+          dieId, ownerTeam: null, rolled: false, value: null, animState: 'idle', mood: 'normal',
+        })),
+        commitFn: () => E.resolvePenaltyCheck(state),
+      };
+    }
+    if (state.phase === 'CHALLENGE_ROLL') {
+      const pool = state.optRules && state.optRules.turnovers ? ['REF', 'PEN'] : ['REF'];
+      return {
+        key: makeStageKey(),
+        label: '¿TURNOVER?',
+        canShowPartialYards: false,
+        items: pool.map(dieId => ({
+          dieId, ownerTeam: null, rolled: false, value: null, animState: 'idle', mood: 'normal',
+        })),
+        commitFn: () => E.resolveTurnoverCheck(state),
+      };
+    }
+    return null;
+  }
+
+  function createManualStage(label, dieIds, ownerOverride, canShowPartialYards, commitFn) {
+    clearRollTimers();
+    activeStage = {
+      key: makeStageKey(),
+      manual: true,
+      label,
+      canShowPartialYards,
+      items: dieIds.map(dieId => {
+        const isTeamDie = TEAM_DICE_IDS && TEAM_DICE_IDS.includes(dieId);
+        const owner = !isTeamDie
+          ? null
+          : (ownerOverride !== undefined ? ownerOverride : getDiePoolOwner(dieId));
+        return {
+          dieId,
+          ownerTeam: owner,
+          rolled: false,
+          value: null,
+          animState: 'idle',
+          mood: 'normal',
+        };
+      }),
+      commitFn,
+    };
+    renderDicePanel();
+  }
+
+  function startSpecialRoll(label, dieIds, ownerOverride, canShowPartialYards, commitFn) {
+    createManualStage(label, dieIds, ownerOverride, canShowPartialYards, commitFn);
+    if (rollMode === 'all' && activeStage) {
+      const allIdxs = activeStage.items.map((_, i) => i);
+      launchStageIndices(allIdxs);
+    }
+  }
+
+  function computeStageSummary(stage) {
+    if (!stage) return null;
+    const rolledItems = stage.items.filter(it => it.rolled);
+    const pendingCount = stage.items.length - rolledItems.length;
+    if (rolledItems.length === 0) return null;
+
+    if (!stage.canShowPartialYards) {
+      const parts = rolledItems.map(it => `${DICE_DEFS[it.dieId] ? DICE_DEFS[it.dieId].short : it.dieId}: ${it.value}`);
+      return {
+        label: `${stage.label} (${rolledItems.length}/${stage.items.length})`,
+        breakdown: `${parts.join(' · ')}${pendingCount > 0 ? ` — Faltan ${pendingCount} dado(s)` : ''}`,
+      };
+    }
+
+    const yardItems = rolledItems.filter(it => it.dieId === 'D20' || (DICE_DEFS[it.dieId] && DICE_DEFS[it.dieId].kind === 'yardage'));
+    const defItems = rolledItems.filter(it => it.dieId === 'D');
+    const offSum = yardItems.reduce((s, it) => s + it.value, 0);
+    const defVal = defItems.length > 0 ? Math.min(...defItems.map(it => it.value)) : 0;
+    const breakBonus = (state.phase === 'READY_TO_ROLL' && state.breakawayActive) ? (state.breakawayAccumYards || 0) : 0;
+    const net = offSum + defVal + breakBonus;
+
+    const pDie = rolledItems.find(it => it.dieId === 'P');
+    const refDie = rolledItems.find(it => it.dieId === 'REF');
+    const pNote = pDie ? ` · P: ${pDie.value}` : '';
+    const refNote = refDie ? ` · REF: ${refDie.value}` : '';
+    const dNote = defItems.length > 1 ? ` (peor D: ${defVal})` : (defItems.length === 1 ? ` · D: ${defVal}` : '');
+    const remNote = pendingCount > 0 ? ` — Faltan ${pendingCount} dado(s)` : ' — Resolviendo...';
+    return {
+      label: `${stage.label}: ${net >= 0 ? '+' : ''}${net} YDS (${rolledItems.length}/${stage.items.length})`,
+      breakdown: `Yardas: ${offSum}${dNote}${pNote}${refNote}${remNote}`,
+    };
+  }
+
+  function renderStageDiceTray(stage, tray) {
+    tray.innerHTML = '';
+    stage.items.forEach((item, idx) => {
+      const wrapper = document.createElement('div');
+      const isClickable = !item.rolled && !rollAnimLock;
+      const cls = ['die-cube'];
+      if (item.dieId === 'D20') cls.push('die-d20');
+      else cls.push(DICE_DEFS[item.dieId].cssClass);
+
+      if (!item.rolled && item.animState !== 'rolling') {
+        cls.push('preview');
+        if (isClickable) cls.push('clickable-die');
+      } else if (item.animState === 'rolling') {
+        cls.push('rolling-3d');
+      } else if (item.animState === 'landed') {
+        cls.push('landed');
+        if (item.mood && item.mood !== 'normal') cls.push(`land-${item.mood}`);
+      }
+
+      wrapper.className = cls.join(' ');
+      wrapper.dataset.stageIdx = String(idx);
+      const labelTxt = item.dieId === 'D20' ? 'd20' : DICE_DEFS[item.dieId].short;
+      wrapper.title = item.rolled
+        ? `${DICE_DEFS[item.dieId] ? DICE_DEFS[item.dieId].name : 'd20'}: ${item.value}`
+        : `Click para lanzar ${DICE_DEFS[item.dieId] ? DICE_DEFS[item.dieId].name : 'd20'}`;
+      wrapper.innerHTML = (item.rolled || item.animState === 'rolling')
+        ? (item.dieId === 'D20' ? `<span>${item.value ?? '?'}</span>` : formatDieFaceValue(item.dieId, item.value))
+        : `<span class="die-face-text-sm">${labelTxt}</span>`;
+
+      if (isClickable) {
+        wrapper.addEventListener('click', () => {
+          launchStageIndices([idx]);
+        });
+      }
+      tray.appendChild(wrapper);
+    });
+  }
+
+  function launchStageIndices(indices) {
+    if (!activeStage || rollAnimLock) return;
+    const valid = indices.filter(i => activeStage.items[i] && !activeStage.items[i].rolled);
+    if (valid.length === 0) return;
+
+    const stage = activeStage;
+    rollAnimLock = true;
+    const tray = $('dice-tray');
+
+    // Roll authoritative values up-front (respecting team dice & tutorial forcedRolls)
+    valid.forEach(idx => {
+      const it = stage.items[idx];
+      const rolled = it.dieId === 'D20'
+        ? E.rollD20()
+        : E.rollSinglePreviewDie(it.dieId, it.ownerTeam, state);
+      it.value = rolled.value;
+      it.animState = 'rolling';
+      it.mood = getDieMood(it.dieId, it.value, it.ownerTeam);
+    });
+
+    if (valid.length === 1) S.playSingleDieRoll();
+    else S.playDiceRoll();
+
+    // Update controls disabled visual immediately while tumbling
+    document.querySelectorAll('#context-controls button').forEach(b => { b.disabled = true; });
+    renderStageDiceTray(stage, tray);
+
+    const isCascade = valid.length > 1;
+    let landedCount = 0;
+
+    valid.forEach((idx, order) => {
+      const it = stage.items[idx];
+      const dieEl = tray.querySelector(`[data-stage-idx="${idx}"]`);
+      const faces = it.dieId === 'D20'
+        ? [1, 4, 7, 10, 12, 15, 18, 20]
+        : getTeamDieFaces(it.ownerTeam || 'DEFAULT', it.dieId);
+
+      const cycleMs = 55;
+      const landDelay = isCascade ? (360 + order * 115) : 410;
+
+      const intId = setInterval(() => {
+        const elNow = tray.querySelector(`[data-stage-idx="${idx}"]`);
+        if (!elNow || !activeStage || activeStage !== stage) { clearInterval(intId); return; }
+        const rnd = faces[Math.floor(Math.random() * faces.length)];
+        elNow.innerHTML = it.dieId === 'D20' ? `<span>${rnd}</span>` : formatDieFaceValue(it.dieId, rnd);
+      }, cycleMs);
+      rollIntervals.push(intId);
+
+      if (dieEl && isCascade) {
+        dieEl.style.animationDelay = `${order * 70}ms`;
+      }
+
+      const tId = setTimeout(() => {
+        clearInterval(intId);
+        if (!activeStage || activeStage !== stage) return;
+        it.rolled = true;
+        it.animState = 'landed';
+        S.playDieLand(it.mood);
+
+        const elNow = tray.querySelector(`[data-stage-idx="${idx}"]`);
+        if (elNow) {
+          elNow.classList.remove('rolling-3d', 'preview', 'clickable-die');
+          elNow.classList.add('landed');
+          if (it.mood && it.mood !== 'normal') elNow.classList.add(`land-${it.mood}`);
+          elNow.style.animationDelay = '0ms';
+          elNow.innerHTML = it.dieId === 'D20' ? `<span>${it.value}</span>` : formatDieFaceValue(it.dieId, it.value);
+        }
+
+        landedCount += 1;
+        if (landedCount === valid.length) {
+          const allDone = stage.items.every(x => x.rolled);
+          if (allDone) {
+            const pauseId = setTimeout(() => {
+              if (!activeStage || activeStage !== stage) return;
+              const staged = stage.items.map(x => ({
+                dieId: x.dieId,
+                ownerTeam: x.ownerTeam,
+                value: x.value,
+              }));
+              const commit = stage.commitFn;
+              clearRollTimers();
+              activeStage = null;
+              E.setStagedRolls(staged);
+              try {
+                commit();
+              } finally {
+                E.clearStagedRolls();
+              }
+              playSoundForLastEvent();
+              render();
+              if (state && state.mode === 'online') syncOnlineAfterAction();
+            }, isCascade ? 220 : 280);
+            rollTimers.push(pauseId);
+          } else {
+            rollAnimLock = false;
+            renderDicePanel();
+          }
+        }
+      }, landDelay);
+      rollTimers.push(tId);
+    });
+  }
+
+  function runQuickAnimatedRoll(actionFn) {
+    S.playDiceRoll();
+    rollingAnimActive = true;
+    actionFn();
+    playSoundForLastEvent();
+    render();
+    rollingAnimActive = false;
+  }
+
   // 3D Dice Inspector state
   const DICE_ORDER = ['R', 'Iv', 'Br', 'Y', 'Bl', 'G', 'D', 'P', 'REF', 'PEN'];
   const DICE_INFO = {
@@ -239,21 +629,26 @@
     return `<span>${value}</span>`;
   }
 
-  function renderDieCube(dieId, value = null, isPreview = false, isRolling = false) {
+  function renderDieCube(dieId, value = null, isPreview = false, isRolling = false, animDelayMs = 0, ownerTeam = null) {
+    const mood = (!isPreview && value !== null) ? getDieMood(dieId, value, ownerTeam) : 'normal';
     if (dieId === 'D20') {
       const cls = ['die-cube', 'die-d20'];
       if (isPreview) cls.push('preview');
-      if (isRolling) cls.push('rolling');
-      return `<div class="${cls.join(' ')}" title="Dado d20">${isPreview ? '<span class="die-face-text-sm">d20</span>' : `<span>${value}</span>`}</div>`;
+      if (isRolling) cls.push('rolling-3d');
+      else if (!isPreview && mood !== 'normal') cls.push(`land-${mood}`);
+      const style = isRolling && animDelayMs > 0 ? ` style="animation-delay:${animDelayMs}ms"` : '';
+      return `<div class="${cls.join(' ')}"${style} title="Dado d20">${isPreview ? '<span class="die-face-text-sm">d20</span>' : `<span>${value}</span>`}</div>`;
     }
     const def = DICE_DEFS[dieId];
     const cls = ['die-cube', def.cssClass];
     if (isPreview) cls.push('preview');
-    if (isRolling) cls.push('rolling');
+    if (isRolling) cls.push('rolling-3d');
+    else if (!isPreview && mood !== 'normal') cls.push(`land-${mood}`);
+    const style = isRolling && animDelayMs > 0 ? ` style="animation-delay:${animDelayMs}ms"` : '';
     const content = isPreview
       ? `<span class="die-face-text-sm">${def.short}</span>`
       : formatDieFaceValue(dieId, value);
-    return `<div class="${cls.join(' ')}" title="${def.name}">${content}</div>`;
+    return `<div class="${cls.join(' ')}"${style} title="${def.name}">${content}</div>`;
   }
 
   function buildCardElement(side, playId, options = {}) {
@@ -326,6 +721,7 @@
         S.playClick();
         selectedHandCardUid = uid;
         renderHand();
+        renderSideDicePanels();
       });
     }
 
@@ -579,6 +975,139 @@
     maybeTriggerBot();
   }
 
+  // ---- Desktop Lateral Selected-Card Matchup Range Preview ----
+  function expectedMinOfK(faces, k) {
+    if (k <= 0 || !faces.length) return 0;
+    if (k === 1) return faces.reduce((a, b) => a + b, 0) / faces.length;
+    const total = Math.pow(faces.length, k);
+    let sum = 0;
+    function rec(depth, curMin) {
+      if (depth === k) { sum += curMin; return; }
+      for (let i = 0; i < faces.length; i++) {
+        rec(depth + 1, depth === 0 ? faces[i] : Math.min(curMin, faces[i]));
+      }
+    }
+    rec(0, 0);
+    return sum / total;
+  }
+
+  function computeMatchupInterval(offPlayId, defPlayId) {
+    const offProf = state.teamProfiles ? state.teamProfiles[state.offenseTeam] : DEFAULT_TEAM;
+    const defTeam = E.oppOf(state.offenseTeam);
+    const defProf = state.teamProfiles ? state.teamProfiles[defTeam] : DEFAULT_TEAM;
+    const diceList = MATCHUP_MATRIX[offPlayId][defPlayId].slice();
+
+    let min = 0;
+    let max = 0;
+    let avg = 0;
+    let defCount = 0;
+
+    diceList.forEach(dieId => {
+      const def = DICE_DEFS[dieId];
+      if (!def) return;
+      if (def.kind === 'yardage') {
+        const faces = getTeamDieFaces(offProf.id, dieId);
+        min += Math.min(...faces);
+        max += Math.max(...faces);
+        avg += faces.reduce((a, b) => a + b, 0) / faces.length;
+      } else if (dieId === 'D') {
+        defCount += 1;
+      }
+    });
+
+    if (defCount > 0) {
+      const dFaces = getTeamDieFaces(defProf.id, 'D');
+      min += Math.min(...dFaces);
+      max += Math.max(...dFaces);
+      avg += expectedMinOfK(dFaces, defCount);
+    }
+
+    return { diceList, min, max, avg };
+  }
+
+  function fmtSignedRangeVal(v) {
+    return v > 0 ? `+${v}` : String(v);
+  }
+
+  function buildSelectedCardPreviewHtml(side) {
+    if (!state) return '';
+    if (state.phase === 'PASS_DEVICE') return '';
+    if (state.mode === 'online' && ONL) {
+      const role = ONL.getRole();
+      if (role === 'spectator' || role !== side) return '';
+    }
+
+    const activeTeam = state.phase === 'PLAY_SELECT_OFF'
+      ? state.offenseTeam
+      : (state.phase === 'PLAY_SELECT_DEF' ? E.oppOf(state.offenseTeam) : null);
+
+    if (activeTeam !== side || E.isBot(state, side)) return '';
+
+    const isOff = side === state.offenseTeam;
+    const teamData = state.teams[side];
+    const cardObj = selectedHandCardUid ? teamData.hand.find(c => c.uid === selectedHandCardUid) : null;
+
+    if (!cardObj) {
+      return `
+        <div class="sdp-card-preview sdp-cp-empty">
+          <div class="sdp-cp-empty-ico">🃏</div>
+          <div class="sdp-cp-empty-txt">Toca una carta de tu mano para ver aquí los dados e intervalos frente a cada jugada rival.</div>
+        </div>
+      `;
+    }
+
+    const myPlay = isOff ? OFFENSE_MAP[cardObj.playId] : DEFENSE_MAP[cardObj.playId];
+    if (!myPlay) return '';
+    const oppList = isOff ? DEFENSE_PLAYS : OFFENSE_PLAYS;
+
+    const rowsHtml = oppList.map(opp => {
+      const offId = isOff ? myPlay.id : opp.id;
+      const defId = isOff ? opp.id : myPlay.id;
+      const iv = computeMatchupInterval(offId, defId);
+      const diceHtml = iv.diceList.map(dieId => {
+        const d = DICE_DEFS[dieId];
+        return `<span class="sdp-cp-pip ${d.badgeClass}" title="${d.name}">${d.short}</span>`;
+      }).join('');
+
+      let cls = 'rng-mid';
+      if (isOff) {
+        if (iv.avg >= 7) cls = 'rng-good';
+        else if (iv.avg < 2.5) cls = 'rng-bad';
+      } else {
+        if (iv.avg <= 2.5) cls = 'rng-good';
+        else if (iv.avg >= 7) cls = 'rng-bad';
+      }
+
+      const rangeText = `${fmtSignedRangeVal(iv.min)}..${fmtSignedRangeVal(iv.max)}`;
+      const diceNames = iv.diceList.map(id => DICE_DEFS[id].name).join(' + ');
+      const titleText = `vs ${opp.name} | Dados: ${diceNames} | Intervalo: ${rangeText} yds | Media aprox: ${iv.avg.toFixed(1)} yds`;
+
+      return `
+        <div class="sdp-cp-row" title="${titleText}">
+          <span class="sdp-cp-opp">${opp.name}</span>
+          <span class="sdp-cp-dice">${diceHtml}</span>
+          <span class="sdp-cp-range ${cls}">${rangeText}</span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="sdp-card-preview ${isOff ? 'sdp-cp-off' : 'sdp-cp-def'}">
+        <div class="sdp-cp-head">
+          <div class="sdp-cp-head-top">
+            <span class="sdp-cp-title">${myPlay.name}</span>
+            <button type="button" class="sdp-cp-info-btn" data-pb-side="${isOff ? 'offense' : 'defense'}" data-pb-play="${myPlay.id}" title="Ver pizarra táctica">i</button>
+          </div>
+          <div class="sdp-cp-meta">
+            <span>${myPlay.subtitleEs}${isOff && myPlay.burnClock ? ' · 🔥 Reloj' : ''}</span>
+            <span>Mín..Máx</span>
+          </div>
+        </div>
+        <div class="sdp-cp-rows">${rowsHtml}</div>
+      </div>
+    `;
+  }
+
   // ---- Desktop Lateral Team Dice Reference Sidebars ----
   function renderSideDicePanels() {
     if (!state) return;
@@ -667,12 +1196,20 @@
           <span title="Media Field Goal (I+M+Y+V)">🎯 FG Ø <b>${fgAvg}</b></span>
           <span title="Media Retorno Kickoff (R+I+M+A)">🏃 KO Ø <b>${koAvg}</b></span>
         </div>
+        ${buildSelectedCardPreviewHtml(side)}
       `;
 
       panel.querySelectorAll('.sdp-die-row').forEach(btn => {
         btn.addEventListener('click', () => {
           S.playClick();
           openDiceInspector(btn.dataset.die, btn.dataset.team);
+        });
+      });
+
+      panel.querySelectorAll('.sdp-cp-info-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          S.playClick();
+          openPlaybook(btn.dataset.pbSide, btn.dataset.pbPlay);
         });
       });
     });
@@ -758,12 +1295,28 @@
     const ctrl = $('context-controls');
     ctrl.innerHTML = '';
 
-    // Show dice preview or rolled dice
-    if (state.lastRolls && state.lastRolls.length > 0 && state.phase !== 'READY_TO_ROLL') {
-      tray.innerHTML = state.lastRolls.map(r => renderDieCube(r.dieId, r.value, false, rollingAnimActive)).join('');
+    // Clear stale stage if phase/turn changed externally
+    const curKey = makeStageKey();
+    if (activeStage && activeStage.key !== curKey) {
+      resetDiceStage();
+    }
+
+    const canLocalRoll = !(state.mode === 'online' && ONL && ONL.isActive() && (ONL.getRole() === 'spectator' || !ONL.canLocalAct(state)));
+    const isAutoStagePhase = ['READY_TO_ROLL', 'PENALTY_ROLL', 'CHALLENGE_ROLL'].includes(state.phase);
+    if (canLocalRoll && isAutoStagePhase && !activeStage) {
+      activeStage = buildStageForCurrentPhase();
+    }
+
+    ensureRollModeBar();
+
+    // Show dice preview, interactive staged dice, or rolled dice
+    if (activeStage && canLocalRoll) {
+      renderStageDiceTray(activeStage, tray);
+    } else if (state.lastRolls && state.lastRolls.length > 0 && state.phase !== 'READY_TO_ROLL') {
+      tray.innerHTML = state.lastRolls.map((r, i) => renderDieCube(r.dieId, r.value, false, rollingAnimActive, i * 65, r.ownerTeam || null)).join('');
     } else if (state.phase === 'READY_TO_ROLL' && state.pendingDicePool.length > 0) {
       tray.innerHTML = state.pendingDicePool.map(id => renderDieCube(id, null, true, false)).join('');
-    } else if (state.phase === 'KICKOFF_CHOICE') {
+    } else if (state.phase === 'KICKOFF_CHOICE' || state.phase === 'KICKOFF_RETURN_CHOICE') {
       tray.innerHTML = state.optRules && state.optRules.d20SpecialTeams
         ? renderDieCube('D20', null, true)
         : ['R', 'Iv', 'Br', 'Bl', 'P'].map(id => renderDieCube(id, null, true)).join('');
@@ -779,7 +1332,12 @@
       tray.innerHTML = `<div class="dice-empty-hint">Los dados de la jugada aparecerán aquí</div>`;
     }
 
-    if (state.lastRollSummary && state.phase !== 'COIN_TOSS' && state.phase !== 'PLAY_SELECT_OFF' && state.phase !== 'PLAY_SELECT_DEF') {
+    const stageSummary = activeStage ? computeStageSummary(activeStage) : null;
+    if (stageSummary) {
+      resBar.classList.remove('hidden');
+      $('res-label').textContent = stageSummary.label;
+      $('res-breakdown').textContent = stageSummary.breakdown;
+    } else if (state.lastRollSummary && state.phase !== 'COIN_TOSS' && state.phase !== 'PLAY_SELECT_OFF' && state.phase !== 'PLAY_SELECT_DEF') {
       resBar.classList.remove('hidden');
       $('res-label').textContent = state.lastRollSummary.label;
       $('res-breakdown').textContent = state.lastRollSummary.breakdown || '';
@@ -803,6 +1361,19 @@
       }
     }
 
+    // If a manual special-teams roll is staged in Uno-a-uno mode, render its Roll All / Next Die / Cancel controls
+    if (activeStage && activeStage.manual) {
+      const pendingIdxs = activeStage.items.map((it, i) => it.rolled ? -1 : i).filter(i => i >= 0);
+      const allLabel = pendingIdxs.length === activeStage.items.length
+        ? `🎲 ¡LANZAR TODOS (${pendingIdxs.length})!`
+        : `🎲 LANZAR RESTANTES (${pendingIdxs.length})`;
+      addCtrlBtn(ctrl, allLabel, 'btn-primary btn-lg', () => launchStageIndices(pendingIdxs));
+      if (pendingIdxs.length > 0) {
+        addCtrlBtn(ctrl, '👆 LANZAR 1 A 1', 'btn-gold', () => launchStageIndices([pendingIdxs[0]]));
+      }
+      return;
+    }
+
     if (p === 'COIN_TOSS') {
       addCtrlBtn(ctrl, '🪙 LANZAR MONEDA (INICIAR)', 'btn-gold btn-lg', () => {
         S.playDiceRoll();
@@ -820,21 +1391,11 @@
         });
         if (state.optRules && state.optRules.squibKick) {
           addCtrlBtn(ctrl, '⚡ SQUIB KICK (R+I+Y+A+V)', 'btn-gold', () => {
-            S.playDiceRoll();
-            rollingAnimActive = true;
-            E.resolveSquibKick(state);
-            playSoundForLastEvent();
-            render();
-            rollingAnimActive = false;
+            startSpecialRoll('SQUIB KICK', ['R', 'Iv', 'Y', 'Bl', 'G'], state.kickingTeam, true, () => E.resolveSquibKick(state));
           });
         }
         addCtrlBtn(ctrl, '🔥 ONSIDE KICK (R+M+P+REF)', 'btn-danger', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolveOnsideKick(state);
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          startSpecialRoll('ONSIDE KICK', ['R', 'Br', 'P', 'REF'], state.kickingTeam, true, () => E.resolveOnsideKick(state));
         });
       }
     } else if (p === 'KICKOFF_RETURN_CHOICE') {
@@ -845,12 +1406,8 @@
           ? '🏃 RETORNAR (1d20 desde Y10)'
           : '🏃 RETORNAR (R+I+M+A+P)';
         addCtrlBtn(ctrl, retLbl, 'btn-primary', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolveKickoffReturn(state);
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          const pool = (state.optRules && state.optRules.d20SpecialTeams) ? ['D20'] : ['R', 'Iv', 'Br', 'Bl', 'P'];
+          startSpecialRoll('RETORNO KICKOFF', pool, state.receivingTeam, true, () => E.resolveKickoffReturn(state));
         });
         addCtrlBtn(ctrl, '🛡️ TOUCHBACK (YARDA 20)', 'btn-outline', () => {
           S.playWhistle();
@@ -925,21 +1482,11 @@
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ${state.teamNames[state.offenseTeam]} ejecuta el Punt...</div>`;
       } else if (state.optRules && state.optRules.d20SpecialTeams) {
         addCtrlBtn(ctrl, '🎲 PUNT CON d20 (35 + d20)', 'btn-gold btn-lg', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolvePunt(state, 'A');
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          startSpecialRoll('PUNT d20', ['D20'], null, true, () => E.resolvePunt(state, 'A'));
         });
       } else {
         addCtrlBtn(ctrl, '🅰️ SEGURO (I+M+Y+A+V)', 'btn-primary', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolvePunt(state, 'A');
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          startSpecialRoll('PUNT (OPC. A)', ['Iv', 'Br', 'Y', 'Bl', 'G'], state.offenseTeam, true, () => E.resolvePunt(state, 'A'));
         });
         const optBWrap = document.createElement('div');
         optBWrap.className = 'punt-optb-row';
@@ -959,13 +1506,8 @@
           btn.className = 'btn btn-sm btn-gold';
           btn.textContent = `Quitar ${short}`;
           btn.addEventListener('click', () => {
-            S.playDiceRoll();
-            rollingAnimActive = true;
-            E.resolvePunt(state, 'B', dieId);
-            playSoundForLastEvent();
-            render();
-            rollingAnimActive = false;
-            syncOnlineAfterAction();
+            const pool = ['Iv', 'Br', 'Y', 'Bl', 'G'].filter(d => d !== dieId).concat(['P']);
+            startSpecialRoll(`PUNT (sin ${short})`, pool, state.offenseTeam, true, () => E.resolvePunt(state, 'B', dieId));
           });
           optBWrap.appendChild(btn);
         });
@@ -990,12 +1532,7 @@
     } else if (p === 'PLAY_SELECT_OFF' && !E.isBot(state, state.offenseTeam)) {
       if (E.canCallQBSneak(state)) {
         addCtrlBtn(ctrl, '🏃 QB SNEAK (1 yd)', 'btn-blue btn-sm', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolveQBSneak(state);
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          startSpecialRoll('QB SNEAK', ['P'], null, false, () => E.resolveQBSneak(state));
         });
       }
       if (E.canCallQBKneel(state)) {
@@ -1007,12 +1544,7 @@
       }
       if (E.canCallHailMary(state)) {
         addCtrlBtn(ctrl, '🙌 HAIL MARY (P+REF)', 'btn-gold btn-sm', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolveHailMary(state, true);
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          startSpecialRoll('HAIL MARY', ['P', 'REF'], null, false, () => E.resolveHailMary(state, true));
         });
       }
       if (E.canKickFG(state)) {
@@ -1030,12 +1562,8 @@
           ? '🏃 RETORNAR PUNT (d20+P)'
           : '🏃 RETORNAR PUNT (V+P)';
         addCtrlBtn(ctrl, retLbl, 'btn-primary', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolvePuntReturn(state, true);
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          const pool = (state.optRules && state.optRules.d20SpecialTeams) ? ['D20', 'P'] : ['G', 'P'];
+          startSpecialRoll('RETORNO PUNT', pool, state.receivingTeam, true, () => E.resolvePuntReturn(state, true));
         });
         addCtrlBtn(ctrl, '✋ FAIR CATCH (SEGURO)', 'btn-outline', () => {
           S.playWhistle();
@@ -1044,15 +1572,21 @@
         });
       }
     } else if (p === 'READY_TO_ROLL') {
-      const label = state.breakawayActive ? '⚡ ¡VOLVER A LANZAR (BREAKAWAY)!' : '🎲 ¡LANZAR DADOS!';
+      const pendingIdxs = activeStage ? activeStage.items.map((it, i) => it.rolled ? -1 : i).filter(i => i >= 0) : [];
+      const baseLbl = state.breakawayActive ? '⚡ ¡VOLVER A LANZAR (BREAKAWAY)!' : '🎲 ¡LANZAR TODOS!';
+      const label = (activeStage && pendingIdxs.length < activeStage.items.length)
+        ? `🎲 LANZAR RESTANTES (${pendingIdxs.length})`
+        : baseLbl;
       addCtrlBtn(ctrl, label, state.breakawayActive ? 'btn-gold btn-lg' : 'btn-primary btn-lg', () => {
-        S.playDiceRoll();
-        rollingAnimActive = true;
-        E.rollPlayDice(state);
-        playSoundForLastEvent();
-        render();
-        rollingAnimActive = false;
+        if (activeStage && pendingIdxs.length > 0) {
+          launchStageIndices(pendingIdxs);
+          return;
+        }
+        runQuickAnimatedRoll(() => E.rollPlayDice(state));
       });
+      if (activeStage && pendingIdxs.length > 1) {
+        addCtrlBtn(ctrl, '👆 LANZAR 1 A 1', 'btn-gold', () => launchStageIndices([pendingIdxs[0]]));
+      }
     } else if (p === 'BREAKAWAY_PROMPT') {
       if (E.isBot(state, state.offenseTeam)) {
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 El bot decide sobre el Breakaway...</div>`;
@@ -1069,23 +1603,29 @@
         });
       }
     } else if (p === 'PENALTY_ROLL') {
-      addCtrlBtn(ctrl, '🚩 LANZAR ÁRBITRO + PENALIZACIÓN', 'btn-gold btn-lg', () => {
-        S.playDiceRoll();
-        rollingAnimActive = true;
-        E.resolvePenaltyCheck(state);
-        playSoundForLastEvent();
-        render();
-        rollingAnimActive = false;
+      const pendingIdxs = activeStage ? activeStage.items.map((it, i) => it.rolled ? -1 : i).filter(i => i >= 0) : [];
+      const label = (activeStage && pendingIdxs.length < activeStage.items.length)
+        ? `🚩 LANZAR RESTANTE (${pendingIdxs.length})`
+        : '🚩 LANZAR ÁRBITRO + PENALIZACIÓN';
+      addCtrlBtn(ctrl, label, 'btn-gold btn-lg', () => {
+        if (activeStage && pendingIdxs.length > 0) { launchStageIndices(pendingIdxs); return; }
+        runQuickAnimatedRoll(() => E.resolvePenaltyCheck(state));
       });
+      if (activeStage && pendingIdxs.length > 1) {
+        addCtrlBtn(ctrl, '👆 1 A 1', 'btn-outline', () => launchStageIndices([pendingIdxs[0]]));
+      }
     } else if (p === 'CHALLENGE_ROLL') {
-      addCtrlBtn(ctrl, '⚖️ LANZAR DADO DE ÁRBITRO (¿T?)', 'btn-danger btn-lg', () => {
-        S.playDiceRoll();
-        rollingAnimActive = true;
-        E.resolveTurnoverCheck(state);
-        playSoundForLastEvent();
-        render();
-        rollingAnimActive = false;
+      const pendingIdxs = activeStage ? activeStage.items.map((it, i) => it.rolled ? -1 : i).filter(i => i >= 0) : [];
+      const label = (activeStage && pendingIdxs.length < activeStage.items.length)
+        ? `⚖️ LANZAR RESTANTE (${pendingIdxs.length})`
+        : '⚖️ LANZAR DADO DE ÁRBITRO (¿T?)';
+      addCtrlBtn(ctrl, label, 'btn-danger btn-lg', () => {
+        if (activeStage && pendingIdxs.length > 0) { launchStageIndices(pendingIdxs); return; }
+        runQuickAnimatedRoll(() => E.resolveTurnoverCheck(state));
       });
+      if (activeStage && pendingIdxs.length > 1) {
+        addCtrlBtn(ctrl, '👆 1 A 1', 'btn-outline', () => launchStageIndices([pendingIdxs[0]]));
+      }
     } else if (p === 'PASS_CLOCK_BURN') {
       if (E.isBot(state, state.offenseTeam)) {
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 El bot gestiona el reloj...</div>`;
@@ -1106,12 +1646,7 @@
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ¡El bot intenta el Hail Mary!</div>`;
       } else {
         addCtrlBtn(ctrl, '🙌 ¡LANZAR HAIL MARY! (P+REF)', 'btn-gold btn-lg', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolveHailMary(state, true);
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          startSpecialRoll('HAIL MARY', ['P', 'REF'], null, false, () => E.resolveHailMary(state, true));
         });
         addCtrlBtn(ctrl, 'FIN DE MITAD', 'btn-outline', () => {
           S.playHorn();
@@ -1154,12 +1689,7 @@
         ctrl.innerHTML = `<div class="dice-empty-hint">🤖 ${state.teamNames[state.offenseTeam]} elige conversión...</div>`;
       } else {
         addCtrlBtn(ctrl, '🎯 PUNTO EXTRA (+1) [P+REF]', 'btn-primary', () => {
-          S.playDiceRoll();
-          rollingAnimActive = true;
-          E.resolveExtraPoint(state);
-          playSoundForLastEvent();
-          render();
-          rollingAnimActive = false;
+          startSpecialRoll('PUNTO EXTRA (+1)', ['P', 'REF'], null, false, () => E.resolveExtraPoint(state));
         });
         const btn2 = document.createElement('button');
         btn2.type = 'button';
@@ -1356,6 +1886,7 @@
   function maybeTriggerBot() {
     clearBotTimer();
     if (!state || state.mode !== '1p') return;
+    if (rollAnimLock || (activeStage && activeStage.manual)) return;
     const p = state.phase;
     const d = state.difficulty;
 
@@ -2440,6 +2971,7 @@
       updateSoundButtons(m);
     });
     $('btn-return-menu').addEventListener('click', () => {
+      resetDiceStage();
       S.playClick();
       if (window.TutorialManager && window.TutorialManager.isActive()) {
         window.TutorialManager.exit(null);
@@ -3121,6 +3653,7 @@
         enterOnlineGame(gameState);
       },
       onRemoteState: (newState) => {
+        resetDiceStage();
         const prevRollKey = state && state.lastRolls ? JSON.stringify(state.lastRolls) : '';
         const nextRollKey = newState && newState.lastRolls ? JSON.stringify(newState.lastRolls) : '';
         const prevTs = state && state.callout ? state.callout.ts : 0;

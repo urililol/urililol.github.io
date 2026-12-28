@@ -108,6 +108,35 @@ const SoundEngine = (() => {
     tone(140, 'triangle', 0.09, 0.1, 0.52, 70);
   }
 
+  function playSingleDieRoll() {
+    for (let i = 0; i < 3; i++) {
+      const delay = i * 0.062 + Math.random() * 0.018;
+      noiseBurst(0.032, 0.1, delay, 1000 + Math.random() * 900, 'bandpass');
+      tone(240 + Math.random() * 180, 'square', 0.022, 0.022, delay, 130);
+    }
+  }
+
+  function playDieLand(mood = 'normal') {
+    if (mood === 'gold') {
+      tone(150, 'triangle', 0.08, 0.11, 0, 80);
+      tone(659.25, 'triangle', 0.11, 0.1, 0.02);
+      tone(987.77, 'triangle', 0.18, 0.09, 0.09);
+      return;
+    }
+    if (mood === 'good') {
+      tone(155, 'triangle', 0.07, 0.09, 0, 85);
+      tone(587.33, 'triangle', 0.11, 0.07, 0.02);
+      return;
+    }
+    if (mood === 'danger') {
+      tone(115, 'sawtooth', 0.16, 0.085, 0, 58);
+      noiseBurst(0.07, 0.09, 0, 460, 'lowpass');
+      return;
+    }
+    noiseBurst(0.04, 0.085, 0, 620, 'lowpass');
+    tone(145, 'triangle', 0.075, 0.095, 0, 68);
+  }
+
   function playWhistle() {
     const c = ensureContext();
     if (!c) return;
@@ -203,6 +232,8 @@ const SoundEngine = (() => {
     playClick,
     playCardFlip,
     playDiceRoll,
+    playSingleDieRoll,
+    playDieLand,
     playWhistle,
     playFirstDown,
     playTouchdown,
