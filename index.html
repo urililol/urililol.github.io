@@ -322,10 +322,10 @@
       gap: 22px;
     }
 
-    /* Destacados en 2 columnas panorámicas */
+    /* Destacados en columnas panorámicas */
     .grid-featured {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
       gap: 24px;
     }
 
@@ -929,6 +929,27 @@
     // =========================================================================
     const APPS = [
       {
+        title: "UniNotas",
+        description: "Controla tu expediente universitario, calcula la nota exacta que necesitas en los finales y simula escenarios en tiempo real.",
+        category: "Herramientas",
+        emoji: "🎓",
+        gradient: "linear-gradient(135deg, #4f46e5, #7c3aed)",
+        url: "./notas/",
+        isNew: true,
+        featured: true,
+        image: "./notas/portada.jpeg",
+        details: "Aplicación web para llevar el control completo de tus notas universitarias por cuatrimestre. Incluye calculadora de finales y simulador '¿Qué pasaría si…?', motor de cálculo con pesos, recuperaciones y compensaciones, gráficas de evolución, importación directa desde Excel (.xlsx/.ods) y sincronización en la nube.",
+        features: [
+          "Calculadora de finales y simulador What-If en tiempo real",
+          "Seguimiento por cuatrimestres, créditos ECTS y gráficas",
+          "Importación desde Excel (.xlsx / .ods) y backups JSON",
+          "Sincronización en la nube con Firebase y caché offline"
+        ],
+        screenshots: [
+          "./notas/portada.jpeg"
+        ]
+      },
+      {
         title: "Vinyl Vault Web",
         description: "Cataloga, organiza y consulta tu colección de vinilos desde cualquier navegador.",
         category: "Herramientas",
@@ -946,6 +967,48 @@
         ],
         screenshots: [
           "./Descargas/VinylVault.jpeg"
+        ]
+      },
+      {
+        title: "Sunkenship",
+        description: "Mantén tu barco a flote en solitario o cooperativo online 3D reparando grietas, achicando agua y sobreviviendo al océano.",
+        category: "Juegos",
+        emoji: "⛵",
+        gradient: "linear-gradient(135deg, #0284c7, #0d9488)",
+        url: "./Sunkenship/",
+        isNew: true,
+        featured: false,
+        image: "./Sunkenship/portada.jpeg",
+        details: "Juego 3D de supervivencia marítima en solitario (con Coco, tu grumete mono IA) o en cooperativo online P2P con chat de voz de proximidad 3D. Sella grietas con brea, clava tablas, achica agua, esquiva arrecifes y krakens, y mejora tu barco en el puerto.",
+        features: [
+          "Solitario con grumete IA o cooperativo online P2P",
+          "Chat de voz de proximidad 3D y cosméticos",
+          "3 barcos, 4 zonas, eventos marítimos y tienda en puerto",
+          "Físicas 3D jugables directo en el navegador"
+        ],
+        screenshots: [
+          "./Sunkenship/portada.jpeg"
+        ]
+      },
+      {
+        title: "1st & Goal",
+        description: "Adaptación digital fiel al juego de mesa de fútbol americano con cartas tácticas, dados personalizados y multijugador online.",
+        category: "Juegos",
+        emoji: "🏈",
+        gradient: "linear-gradient(135deg, #15803d, #1e3a8a)",
+        url: "./1standgoal/",
+        isNew: true,
+        featured: false,
+        image: "./1standgoal/portada.jpeg",
+        details: "El clásico duelo táctico de fútbol americano en versión web con las cartas, dados y reglas oficiales. Juega contra la IA en 3 niveles de dificultad, en modo 2 jugadores en un mismo dispositivo o en salas online en vivo con Modo TV Espectador y los 32 equipos de la NFL.",
+        features: [
+          "1J vs IA (3 niveles), 2J local y Multijugador Online",
+          "Salas públicas/privadas y Modo TV Espectador en vivo",
+          "Visor de dados 3D, 24 jugadas y los 32 equipos NFL",
+          "Tutorial interactivo integrado paso a paso"
+        ],
+        screenshots: [
+          "./1standgoal/portada.jpeg"
         ]
       },
       {
