@@ -14,6 +14,9 @@ import {
   updateProfile,
   sendEmailVerification,
   sendPasswordResetEmail,
+  verifyPasswordResetCode,
+  confirmPasswordReset,
+  applyActionCode,
   signOut as fbSignOut
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
 import {
@@ -87,6 +90,10 @@ function mapAuthError(err) {
       return 'Error de conexión. Comprueba tu acceso a internet.';
     case 'auth/operation-not-allowed':
       return 'El inicio de sesión con correo y contraseña aún no está activado en Firebase.';
+    case 'auth/expired-action-code':
+      return 'Este enlace ha caducado. Pide al administrador que te reenvíe el correo o usa "¿Olvidaste tu contraseña?".';
+    case 'auth/invalid-action-code':
+      return 'Este enlace ya fue utilizado o no es válido.';
     default:
       return (err && err.message) ? err.message : 'Error de autenticación inesperado.';
   }
@@ -103,6 +110,7 @@ let initialized = false;
 let pendingRegistrationMeta = null;
 let inFlightProfilePromise = null;
 let inFlightProfileUid = null;
+let actionHandlerActive = false;
 
 function stopProfileListener() {
   if (profileUnsub) {
@@ -240,10 +248,8 @@ async function ensureUserProfileDoc(user, extra) {
   }
 }
 
-async function loadCloudUserData(uid) {
-  const dataRef = doc(db, 'userData', uid);
-  const snap = await getDocFromServer(dataRef);
-  if (!snap.exists()) return null;
+function parseCloudDataSnap(snap) {
+  if (!snap || !snap.exists()) return null;
   const docData = snap.data();
   let parsed = null;
   try {
@@ -260,6 +266,12 @@ async function loadCloudUserData(uid) {
     theme: docData.theme || null,
     updatedAt: docData.updatedAt || null
   };
+}
+
+async function loadCloudUserData(uid) {
+  const dataRef = doc(db, 'userData', uid);
+  const snap = await getDocFromServer(dataRef);
+  return parseCloudDataSnap(snap);
 }
 
 function attachUserSession(user) {
@@ -283,16 +295,77 @@ function attachUserSession(user) {
     return;
   }
 
-  ensureUserProfileDoc(user)
-    .then(function () {
-      const userRef = doc(db, 'users', user.uid);
+  const userRef = doc(db, 'users', user.uid);
+  const dataRef = doc(db, 'userData', user.uid);
+
+  // Fast-path: fetch user profile and academic workspace in ONE parallel round-trip from server
+  const dataPromise = getDocFromServer(dataRef).catch(function (err) {
+    return { _err: err };
+  });
+
+  getDocFromServer(userRef)
+    .then(async function (userSnap) {
+      let profile = null;
       let loadedCloudForSession = false;
 
+      if (!userSnap.exists()) {
+        // First-time login: create/verify profile doc (bootstrap admin or pre-approved invite)
+        profile = await ensureUserProfileDoc(user);
+      } else {
+        profile = userSnap.data();
+        const isBootAdmin = isBootstrapAdminUser(user);
+        if (isBootAdmin && (profile.role !== 'admin' || profile.status !== 'approved')) {
+          await updateDoc(userRef, {
+            role: 'admin',
+            status: 'approved',
+            updatedAt: serverTimestamp(),
+            lastSeenAt: serverTimestamp()
+          });
+          profile = Object.assign({}, profile, { role: 'admin', status: 'approved' });
+        }
+      }
+
+      currentProfile = profile;
+      const approved = profile.role === 'admin' || profile.status === 'approved';
+
+      if (approved) {
+        let cloudData = null;
+        const specData = await dataPromise;
+        if (specData && !specData._err) {
+          cloudData = parseCloudDataSnap(specData);
+        } else if (!userSnap.exists()) {
+          // Brand new profile was just created; safe to read userData once now
+          try {
+            cloudData = await loadCloudUserData(user.uid);
+          } catch (e) {
+            cloudData = null;
+          }
+        } else if (specData && specData._err) {
+          throw specData._err;
+        }
+        loadedCloudForSession = true;
+        if (authStateCallback) {
+          authStateCallback({ phase: 'approved', user: user, profile: profile, cloudData: cloudData });
+        }
+      } else {
+        const phase = profile.status === 'rejected'
+          ? 'rejected'
+          : (profile.status === 'banned' ? 'banned' : 'pending');
+        if (authStateCallback) {
+          authStateCallback({ phase: phase, user: user, profile: profile, cloudData: null });
+        }
+      }
+
+      // Attach live background listener for instant approval/ban/profile updates (does not block initial render!)
+      let firstSnapshot = true;
       profileUnsub = onSnapshot(
         userRef,
         async function (snap) {
+          if (firstSnapshot) {
+            firstSnapshot = false;
+            return;
+          }
           if (!snap.exists()) {
-            // Admin deleted user profile -> kick out cleanly
             currentProfile = { uid: user.uid, email: user.email, role: 'user', status: 'banned' };
             if (authStateCallback) {
               authStateCallback({ phase: 'banned', user: user, profile: currentProfile, cloudData: null });
@@ -300,17 +373,17 @@ function attachUserSession(user) {
             return;
           }
 
-          const profile = snap.data();
-          currentProfile = profile;
-          const approved = profile.role === 'admin' || profile.status === 'approved';
+          const liveProfile = snap.data();
+          currentProfile = liveProfile;
+          const liveApproved = liveProfile.role === 'admin' || liveProfile.status === 'approved';
 
-          if (!approved) {
+          if (!liveApproved) {
             loadedCloudForSession = false;
-            const phase = profile.status === 'rejected'
+            const livePhase = liveProfile.status === 'rejected'
               ? 'rejected'
-              : (profile.status === 'banned' ? 'banned' : 'pending');
+              : (liveProfile.status === 'banned' ? 'banned' : 'pending');
             if (authStateCallback) {
-              authStateCallback({ phase: phase, user: user, profile: profile, cloudData: null });
+              authStateCallback({ phase: livePhase, user: user, profile: liveProfile, cloudData: null });
             }
             return;
           }
@@ -320,7 +393,7 @@ function attachUserSession(user) {
             try {
               const cloudData = await loadCloudUserData(user.uid);
               if (authStateCallback) {
-                authStateCallback({ phase: 'approved', user: user, profile: profile, cloudData: cloudData });
+                authStateCallback({ phase: 'approved', user: user, profile: liveProfile, cloudData: cloudData });
               }
             } catch (err) {
               console.error('Error loading userData from Firestore:', err);
@@ -328,32 +401,22 @@ function attachUserSession(user) {
                 authStateCallback({
                   phase: isNetworkOrOfflineError(err) ? 'offline_error' : 'error',
                   user: user,
-                  profile: profile,
+                  profile: liveProfile,
                   error: err.message || 'No se pudieron cargar tus datos de la nube.'
                 });
               }
             }
-          } else {
-            // Profile metadata updated live (e.g. role or displayName)
-            if (authStateCallback) {
-              authStateCallback({ phase: 'profile_updated', user: user, profile: profile });
-            }
+          } else if (authStateCallback) {
+            authStateCallback({ phase: 'profile_updated', user: user, profile: liveProfile });
           }
         },
         function (err) {
           console.error('Profile listener error:', err);
-          if (authStateCallback) {
-            authStateCallback({
-              phase: isNetworkOrOfflineError(err) ? 'offline_error' : 'error',
-              user: user,
-              error: err.message || 'Error de permisos en Firestore.'
-            });
-          }
         }
       );
     })
     .catch(function (err) {
-      console.error('Error ensuring user profile:', err);
+      console.error('Error attaching user session:', err);
       const code = String((err && err.code) || '').toLowerCase();
       if (code === 'uninotas/not-approved' || code === 'permission-denied') {
         if (authStateCallback) {
@@ -424,6 +487,7 @@ const UniCloud = {
     }
 
     onAuthStateChanged(auth, async function (user) {
+      if (actionHandlerActive) return;
       if (!user) {
         stopProfileListener();
         currentUser = null;
@@ -431,13 +495,16 @@ const UniCloud = {
         if (authStateCallback) authStateCallback({ phase: 'signed_out' });
         return;
       }
-      try {
-        await user.reload();
-        if (user.emailVerified) {
-          await user.getIdToken(true);
+      // Only force reload/token refresh if email is not yet marked verified (saves ~500-800ms on every returning login!)
+      if (!user.emailVerified) {
+        try {
+          await user.reload();
+          if (user.emailVerified) {
+            await user.getIdToken(true);
+          }
+        } catch (e) {
+          console.warn('User reload warning:', e);
         }
-      } catch (e) {
-        console.warn('User reload warning:', e);
       }
       attachUserSession(auth.currentUser || user);
     });
@@ -569,7 +636,62 @@ const UniCloud = {
 
   sendPasswordReset: async function (email) {
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      await sendPasswordSetupEmail(auth, email.trim());
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  },
+
+  // --- Custom Branded Email Action Handlers (replaces default Firebase Auth action page!) ---
+  setActionHandlerActive: function (active) {
+    actionHandlerActive = Boolean(active);
+  },
+
+  verifyResetCode: async function (oobCode) {
+    if (!initialized) {
+      app = initializeApp(window.UNINOTAS_FIREBASE_CONFIG);
+      auth = getAuth(app);
+      db = getFirestore(app);
+      initialized = true;
+    }
+    try {
+      const email = await verifyPasswordResetCode(auth, oobCode);
+      return email;
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  },
+
+  completePasswordSetup: async function (oobCode, email, newPassword) {
+    if (!initialized) {
+      app = initializeApp(window.UNINOTAS_FIREBASE_CONFIG);
+      auth = getAuth(app);
+      db = getFirestore(app);
+      initialized = true;
+    }
+    try {
+      await confirmPasswordReset(auth, oobCode, newPassword);
+      actionHandlerActive = false;
+      try {
+        await setPersistence(auth, browserLocalPersistence);
+      } catch (e) {}
+      // Auto sign-in immediately with the brand-new password so user lands straight inside UniNotas!
+      const cred = await signInWithEmailAndPassword(auth, email, newPassword);
+      return cred.user;
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  },
+
+  completeEmailVerification: async function (oobCode) {
+    if (!initialized) {
+      app = initializeApp(window.UNINOTAS_FIREBASE_CONFIG);
+      auth = getAuth(app);
+      db = getFirestore(app);
+      initialized = true;
+    }
+    try {
+      await applyActionCode(auth, oobCode);
     } catch (err) {
       throw new Error(mapAuthError(err));
     }

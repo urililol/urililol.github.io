@@ -4,22 +4,36 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://cdn.sheetjs.com https://cdn.jsdelivr.net https://cloud.umami.is; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://cloud.umami.is https://api-gateway.umami.dev https://gateway.umami.is; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://cdn.sheetjs.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>UniNotas — Control de Expediente y Calculadora de Finales</title>
-  <script defer src="https://cloud.umami.is/script.js" data-website-id="99bfdc87-b96b-42ef-92e3-55b70a1d579a"></script>
-  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=5" />
-  <link rel="apple-touch-icon" href="favicon.svg?v=5" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
+  <link rel="apple-touch-icon" href="favicon.svg?v=7" />
   <meta name="theme-color" content="#4f46e5" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
+  <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;0,800;1,300;1,400&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
-<body data-mode="normal">
-  <!-- Auth Gate Overlay (shown when Firebase is configured and user is signed out / pending / banned) -->
-  <div class="auth-gate" id="auth-gate" aria-hidden="true">
+<body data-mode="normal" data-auth-pending="true">
+  <!-- Auth Gate Overlay (open immediately on boot so sidebar never flashes before authentication) -->
+  <div class="auth-gate open" id="auth-gate" aria-hidden="false">
     <div class="auth-card" id="auth-card">
-      <!-- Rendered dynamically by app.js -->
+      <div class="auth-brand">
+        <div class="brand-logo">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title" style="font-size:1.2rem;">UniNotas</span>
+          <span class="brand-sub">Cargando tu expediente…</span>
+        </div>
+      </div>
+      <div class="spinner-ring"></div>
     </div>
   </div>
 
@@ -160,12 +174,12 @@
   <input type="file" id="import-excel-input" accept=".xlsx,.xls,.ods,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.oasis.opendocument.spreadsheet" style="display: none;" />
 
   <!-- Classic App Scripts + Modular Firebase Cloud Service -->
-  <script src="js/firebase-config.js?v=5"></script>
-  <script src="js/defaultData.js?v=5"></script>
-  <script src="js/engine.js?v=5"></script>
-  <script src="js/charts.js?v=5"></script>
-  <script src="js/excel-importer.js?v=5"></script>
-  <script type="module" src="js/firebase-service.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/firebase-config.js?v=7"></script>
+  <script src="js/defaultData.js?v=7"></script>
+  <script src="js/engine.js?v=7"></script>
+  <script src="js/charts.js?v=7"></script>
+  <script src="js/excel-importer.js?v=7"></script>
+  <script type="module" src="js/firebase-service.js?v=7"></script>
+  <script src="js/app.js?v=7"></script>
 </body>
 </html>

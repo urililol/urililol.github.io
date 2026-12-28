@@ -5214,6 +5214,7 @@
     var gate = document.getElementById('auth-gate');
     var card = document.getElementById('auth-card');
     if (!gate || !card) return;
+    document.body.setAttribute('data-auth-pending', 'true');
     card.innerHTML = innerHtml;
     gate.classList.add('open');
     gate.setAttribute('aria-hidden', 'false');
@@ -5222,6 +5223,7 @@
 
   function hideAuthGate() {
     var gate = document.getElementById('auth-gate');
+    document.body.removeAttribute('data-auth-pending');
     if (!gate) return;
     gate.classList.remove('open');
     gate.setAttribute('aria-hidden', 'true');
@@ -5350,6 +5352,128 @@
         };
       }
     });
+  }
+
+  function renderPasswordSetupActionGate(oobCode) {
+    showAuthGate(
+      renderAuthBrandHeader('Activación de cuenta') +
+      '<div class="spinner-ring"></div>' +
+      '<p style="text-align:center;font-size:0.84rem;color:var(--text-muted);margin:8px 0 0;">Verificando enlace seguro…</p>'
+    );
+
+    global.UniCloud.verifyResetCode(oobCode)
+      .then(function (email) {
+        function renderForm(errMsg) {
+          var html =
+            renderAuthBrandHeader('Crea tu contraseña') +
+            '<div class="auth-status-icon">🔐</div>' +
+            '<h2 style="margin:0 0 6px;font-family:var(--font-display);font-size:1.2rem;">Elige tu contraseña</h2>' +
+            '<p style="font-size:0.84rem;color:var(--text-secondary);margin:0 0 14px;">Cuenta: <strong>' + esc(email) + '</strong></p>' +
+            (errMsg ? '<div class="auth-error">' + esc(errMsg) + '</div>' : '') +
+            '<form id="action-pw-form">' +
+              '<div class="form-group"><label class="form-label">Nueva contraseña (mín. 6 caracteres)</label><input type="password" class="form-control" id="ap-pass1" required minlength="6" autocomplete="new-password" placeholder="Escribe tu contraseña" /></div>' +
+              '<div class="form-group"><label class="form-label">Repite la contraseña</label><input type="password" class="form-control" id="ap-pass2" required minlength="6" autocomplete="new-password" placeholder="Vuelve a escribirla" /></div>' +
+              '<button type="submit" class="btn btn-primary" id="ap-submit" style="width:100%;margin-top:4px;">✓ Guardar contraseña y entrar</button>' +
+            '</form>' +
+            '<div style="text-align:center;margin-top:12px;"><button type="button" class="btn btn-xs btn-ghost" id="ap-cancel">Ir al inicio de sesión</button></div>';
+
+          showAuthGate(html, function (card) {
+            var cancelBtn = card.querySelector('#ap-cancel');
+            if (cancelBtn) {
+              cancelBtn.onclick = function () {
+                global.UniCloud.setActionHandlerActive(false);
+                global.UniCloud.init(handleCloudEvent);
+              };
+            }
+            card.querySelector('#action-pw-form').onsubmit = function (e) {
+              e.preventDefault();
+              var p1 = card.querySelector('#ap-pass1').value;
+              var p2 = card.querySelector('#ap-pass2').value;
+              if (p1.length < 6) {
+                renderForm('La contraseña debe tener al menos 6 caracteres.');
+                return;
+              }
+              if (p1 !== p2) {
+                renderForm('Las dos contraseñas no coinciden.');
+                return;
+              }
+              var btn = card.querySelector('#ap-submit');
+              btn.disabled = true;
+              btn.textContent = 'Guardando y entrando…';
+              global.UniCloud.completePasswordSetup(oobCode, email, p1)
+                .then(function () {
+                  // Ensure auth listener is attached & loads the newly signed-in account
+                  global.UniCloud.init(handleCloudEvent);
+                })
+                .catch(function (err) {
+                  renderForm(err.message);
+                });
+            };
+          });
+        }
+        renderForm(null);
+      })
+      .catch(function (err) {
+        showAuthGate(
+          renderAuthBrandHeader('Enlace no disponible') +
+          '<div class="auth-status-icon danger">⚠️</div>' +
+          '<h2 style="margin:0 0 8px;font-family:var(--font-display);font-size:1.18rem;">Enlace caducado o ya usado</h2>' +
+          '<p style="font-size:0.84rem;color:var(--text-secondary);margin-top:0;">' + esc(err.message) + '</p>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;">' +
+            '<button type="button" class="btn btn-primary" id="ap-go-login">Ir a iniciar sesión</button>' +
+          '</div>',
+          function (card) {
+            card.querySelector('#ap-go-login').onclick = function () {
+              global.UniCloud.setActionHandlerActive(false);
+              global.UniCloud.init(handleCloudEvent);
+            };
+          }
+        );
+      });
+  }
+
+  function renderVerifyEmailActionGate(oobCode) {
+    showAuthGate(
+      renderAuthBrandHeader('Verificando correo') +
+      '<div class="spinner-ring"></div>' +
+      '<p style="text-align:center;font-size:0.84rem;color:var(--text-muted);margin:8px 0 0;">Confirmando tu dirección de correo…</p>'
+    );
+
+    global.UniCloud.completeEmailVerification(oobCode)
+      .then(function () {
+        showAuthGate(
+          renderAuthBrandHeader('Correo verificado') +
+          '<div class="auth-status-icon">✅</div>' +
+          '<h2 style="margin:0 0 8px;font-family:var(--font-display);font-size:1.2rem;">¡Correo verificado!</h2>' +
+          '<p style="font-size:0.85rem;color:var(--text-secondary);margin-top:0;">Tu correo se ha verificado correctamente. Ya puedes entrar a tu cuenta de UniNotas.</p>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;">' +
+            '<button type="button" class="btn btn-primary" id="av-enter">Entrar a UniNotas</button>' +
+          '</div>',
+          function (card) {
+            card.querySelector('#av-enter').onclick = function () {
+              global.UniCloud.setActionHandlerActive(false);
+              global.UniCloud.init(handleCloudEvent);
+            };
+          }
+        );
+      })
+      .catch(function (err) {
+        showAuthGate(
+          renderAuthBrandHeader('Verificación de correo') +
+          '<div class="auth-status-icon danger">⚠️</div>' +
+          '<h2 style="margin:0 0 8px;font-family:var(--font-display);font-size:1.18rem;">No se pudo verificar el enlace</h2>' +
+          '<p style="font-size:0.84rem;color:var(--text-secondary);margin-top:0;">' + esc(err.message) + '</p>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;">' +
+            '<button type="button" class="btn btn-primary" id="av-go-login">Ir a UniNotas</button>' +
+          '</div>',
+          function (card) {
+            card.querySelector('#av-go-login').onclick = function () {
+              global.UniCloud.setActionHandlerActive(false);
+              global.UniCloud.init(handleCloudEvent);
+            };
+          }
+        );
+      });
   }
 
   function renderAccountStatusGate(evt) {
@@ -5566,11 +5690,11 @@
       sourceDate: cache.savedAt
     });
 
-    hideAuthGate();
     updateLockControlsUI();
     updateAccountSidebarUI();
     updateAdminBadgeUI();
     render();
+    hideAuthGate();
     showToast('📡 Modo sin conexión (solo lectura) — copia del ' + formatIsoDate(cache.savedAt), 'warning');
     return true;
   }
@@ -5616,11 +5740,11 @@
       cloudActive = false;
       offlineReadOnly = false;
       document.body.removeAttribute('data-offline');
-      hideAuthGate();
       state = loadState();
       updateLockControlsUI();
       updateAccountSidebarUI();
       render();
+      hideAuthGate();
       return;
     }
 
@@ -5712,11 +5836,11 @@
         saveState(true);
       }
 
-      hideAuthGate();
       updateLockControlsUI();
       updateAccountSidebarUI();
       refreshAdminBadges();
       render();
+      hideAuthGate();
 
       if (cloudCorruptedInfo) {
         openBackupModal();
@@ -5865,16 +5989,30 @@
         return;
       }
 
-      showAuthGate(
-        renderAuthBrandHeader('Conectando con tu cuenta…') +
-        '<div class="spinner-ring"></div>' +
-        '<p style="text-align:center;font-size:0.84rem;color:var(--text-muted);margin:8px 0 0;">Comprobando sesión guardada…</p>'
-      );
+      // Detect custom Firebase Auth email action links (?mode=resetPassword&oobCode=... or ?mode=verifyEmail&oobCode=...)
+      var urlParams = new URLSearchParams(window.location.search || '');
+      var actionMode = urlParams.get('mode');
+      var actionOobCode = urlParams.get('oobCode');
+      var hasEmailAction = Boolean((actionMode === 'resetPassword' || actionMode === 'verifyEmail') && actionOobCode);
+      if (hasEmailAction) {
+        // Strip single-use oobCode from URL bar immediately for security hygiene
+        try {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } catch (e) {}
+      }
+
       var cloudBooted = false;
       var bootCloud = function () {
         if (cloudBooted) return;
         cloudBooted = true;
-        if (global.UniCloud) global.UniCloud.init(handleCloudEvent);
+        if (!global.UniCloud) return;
+        if (hasEmailAction) {
+          global.UniCloud.setActionHandlerActive(true);
+          if (actionMode === 'resetPassword') renderPasswordSetupActionGate(actionOobCode);
+          else renderVerifyEmailActionGate(actionOobCode);
+          return;
+        }
+        global.UniCloud.init(handleCloudEvent);
       };
       if (global.UniCloud) {
         bootCloud();
@@ -5893,6 +6031,7 @@
       }
     } else {
       render();
+      hideAuthGate();
     }
   }
 

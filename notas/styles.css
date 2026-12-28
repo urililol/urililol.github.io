@@ -135,6 +135,12 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 button { cursor: pointer; }
 .num, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
+/* Hide app shell & floating controls completely until auth/offline state resolves (zero sidebar flash!) */
+body[data-auth-pending="true"] .app-shell,
+body[data-auth-pending="true"] .floating-lock-fab {
+  display: none !important;
+}
+
 /* Hide edit-only controls when in Normal mode */
 body[data-mode="normal"] .edit-only-control {
   display: none !important;
