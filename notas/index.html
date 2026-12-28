@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniNotas — Control de Expediente y Calculadora de Finales</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;0,800;1,300;1,400&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-mode="normal">
+  <!-- Auth Gate Overlay (shown when Firebase is configured and user is signed out / pending / banned) -->
+  <div class="auth-gate" id="auth-gate" aria-hidden="true">
+    <div class="auth-card" id="auth-card">
+      <!-- Rendered dynamically by app.js -->
+    </div>
+  </div>
+
+  <div class="app-shell" id="app-shell">
+    <!-- Mobile Header -->
+    <header class="mobile-header">
+      <button class="icon-btn" id="mobile-menu-btn" aria-label="Abrir menú">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="brand-compact">
+        <span class="brand-logo-sm">U</span>
+        <span class="brand-name">UniNotas</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="icon-btn" id="mobile-theme-btn" aria-label="Cambiar tema">
+          <svg class="icon-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-logo">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+              <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">UniNotas</span>
+            <span class="brand-sub" id="sidebar-degree-name">Expediente Universitario</span>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" id="close-sidebar-btn" aria-label="Cerrar menú">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">General</div>
+        <button class="nav-item active" data-view="global">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>Resumen Global</span>
+        </button>
+        <button class="nav-item" data-view="finals">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          <span>Calculadora Finales</span>
+          <span class="nav-badge accent" id="nav-pending-count">0</span>
+        </button>
+
+        <div class="nav-section-header">
+          <span class="nav-section-label">Cuatrimestres</span>
+          <button class="nav-add-btn edit-only-control" id="btn-add-quarter" title="Añadir cuatrimestre">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Nuevo Q
+          </button>
+        </div>
+        <div class="nav-quarters-list" id="nav-quarters-list">
+          <!-- Dynamically rendered -->
+        </div>
+      </nav>
+
+      <!-- Bottom Sidebar Footer with Account, Master Edit Lock & Utilities -->
+      <div class="sidebar-footer">
+        <div class="account-mini-card" id="account-mini-card" style="display:none;">
+          <!-- Rendered when logged into Firebase -->
+        </div>
+
+        <button class="lock-toggle-btn" id="btn-master-lock" title="Desbloquear o bloquear la edición completa (pesos, compensaciones y cuatrimestres anteriores)">
+          <span class="lock-icon-wrap" id="lock-icon-wrap">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <span class="lock-text-group">
+            <strong id="lock-title">Solo Notas (Bloqueado)</strong>
+            <small id="lock-sub">Pulsa para desbloquear edición total</small>
+          </span>
+        </button>
+
+        <div class="sidebar-actions">
+          <button class="footer-btn" id="btn-undo" title="Deshacer último cambio (Ctrl+Z)" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+            <span>Deshacer</span>
+          </button>
+          <button class="footer-btn" id="btn-theme" title="Cambiar modo claro/oscuro">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span id="theme-label">Oscuro</span>
+          </button>
+        </div>
+        <div class="sidebar-actions">
+          <button class="footer-btn" id="btn-settings" title="Configuración académica, cuenta y panel admin">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Ajustes</span>
+            <span class="admin-alert-dot" id="settings-admin-badge" style="display:none;">0</span>
+          </button>
+          <button class="footer-btn" id="btn-backup" title="Exportar / Importar copia de seguridad">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Backup</span>
+          </button>
+        </div>
+        <button class="footer-btn" id="btn-bug-report" style="width:100%;display:none;" title="Reportar un bug o enviar una sugerencia">
+          <span>🐞 Reportar bug / sugerencia</span>
+        </button>
+        <div class="save-status" id="save-status">
+          <span class="status-dot"></span>
+          <span>Guardado localmente</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content" id="main-content">
+      <!-- Rendered dynamically by app.js -->
+    </main>
+  </div>
+
+  <!-- Floating Bottom-Right Master Lock Pill -->
+  <button class="floating-lock-fab" id="btn-floating-lock" title="Bloquear / Desbloquear edición completa">
+    <span id="fab-lock-icon">🔒</span>
+    <span id="fab-lock-label">Edición bloqueada</span>
+  </button>
+
+  <!-- Modal Container -->
+  <div class="modal-overlay" id="modal-overlay" aria-hidden="true">
+    <div class="modal-dialog" id="modal-dialog" role="dialog" aria-modal="true">
+      <!-- Dynamic modal content -->
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Hidden File Input for JSON Import -->
+  <input type="file" id="import-file-input" accept=".json,application/json" style="display: none;" />
+
+  <!-- Classic App Scripts + Modular Firebase Cloud Service -->
+  <script src="js/firebase-config.js"></script>
+  <script src="js/defaultData.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/charts.js"></script>
+  <script type="module" src="js/firebase-service.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
