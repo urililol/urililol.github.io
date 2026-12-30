@@ -795,33 +795,6 @@
       margin-top: 68px;
       color: var(--muted);
       font-size: 0.86rem;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .footer-admin-btn {
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
-      font-family: inherit;
-      font-size: 0.76rem;
-      font-weight: 600;
-      padding: 5px 12px;
-      border-radius: 999px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      opacity: 0.78;
-      transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease;
-    }
-
-    .footer-admin-btn:hover {
-      opacity: 1;
-      border-color: var(--accent);
-      color: var(--accent);
     }
 
     /* ================= MODAL DE DETALLES ================= */
@@ -1111,13 +1084,9 @@
       padding: 11px 22px;
     }
 
-    /* ================= MODAL DE FEEDBACK & PANEL ADMIN ================= */
+    /* ================= MODAL DE FEEDBACK ================= */
     .modal-box.modal-compact {
       max-width: 520px;
-    }
-
-    .modal-box.modal-wide {
-      max-width: 860px;
     }
 
     .fb-kind-row {
@@ -1183,8 +1152,7 @@
     }
 
     .fb-input,
-    .fb-textarea,
-    .fb-select {
+    .fb-textarea {
       width: 100%;
       padding: 10px 13px;
       border-radius: 12px;
@@ -1204,8 +1172,7 @@
     }
 
     .fb-input:focus,
-    .fb-textarea:focus,
-    .fb-select:focus {
+    .fb-textarea:focus {
       background: var(--surface);
       border-color: var(--accent);
       box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
@@ -1240,216 +1207,6 @@
       background: rgba(16, 185, 129, 0.12);
       color: #10b981;
       border: 1px solid rgba(16, 185, 129, 0.35);
-    }
-
-    /* Panel Admin de Reportes */
-    .admin-login-box {
-      text-align: center;
-      padding: 18px 8px 8px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 14px;
-    }
-
-    .admin-login-box p {
-      color: var(--muted);
-      font-size: 0.92rem;
-      max-width: 440px;
-      line-height: 1.5;
-    }
-
-    .admin-google-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      padding: 11px 22px;
-      border-radius: 12px;
-      border: 1.5px solid var(--border);
-      background: var(--surface-soft);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 0.92rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: transform 0.16s ease, border-color 0.18s ease, background-color 0.18s ease;
-    }
-
-    .admin-google-btn:hover {
-      transform: translateY(-2px);
-      border-color: var(--accent);
-      background: var(--pill-bg);
-    }
-
-    .admin-alt-details {
-      width: 100%;
-      max-width: 360px;
-      text-align: left;
-      margin-top: 6px;
-    }
-
-    .admin-alt-details summary {
-      cursor: pointer;
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: var(--muted);
-      text-align: center;
-      user-select: none;
-    }
-
-    .admin-alt-form {
-      margin-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .admin-bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-
-    .admin-stats {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .admin-filters {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 8px;
-      margin-bottom: 16px;
-    }
-
-    .admin-list {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .report-card {
-      background: var(--surface-soft);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 14px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .report-head {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .report-badges {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .report-badge-bug {
-      background: rgba(239, 68, 68, 0.14);
-      color: #ef4444;
-    }
-
-    .report-badge-suggestion {
-      background: var(--pill-bg);
-      color: var(--pill-text);
-    }
-
-    .report-badge-open {
-      background: rgba(245, 158, 11, 0.18);
-      color: #d97706;
-    }
-
-    .report-badge-reviewing {
-      background: rgba(14, 165, 233, 0.16);
-      color: #0284c7;
-    }
-
-    .report-badge-resolved {
-      background: rgba(16, 185, 129, 0.16);
-      color: #10b981;
-    }
-
-    [data-theme="dark"] .report-badge-open { color: #fbbf24; }
-    [data-theme="dark"] .report-badge-reviewing { color: #38bdf8; }
-
-    .report-date {
-      font-size: 0.76rem;
-      color: var(--muted);
-      font-weight: 600;
-    }
-
-    .report-msg {
-      font-size: 0.93rem;
-      line-height: 1.55;
-      color: var(--text);
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    .report-meta {
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
-
-    .report-controls {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
-    }
-
-    .report-controls .fb-select {
-      width: auto;
-      padding: 6px 10px;
-      font-size: 0.8rem;
-      font-weight: 700;
-    }
-
-    .report-controls .fb-input {
-      flex: 1;
-      min-width: 180px;
-      padding: 6px 10px;
-      font-size: 0.82rem;
-    }
-
-    .report-btn-sm {
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      font-family: inherit;
-      font-size: 0.78rem;
-      font-weight: 700;
-      padding: 6px 11px;
-      border-radius: 9px;
-      cursor: pointer;
-      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-    }
-
-    .report-btn-sm:hover {
-      border-color: var(--accent);
-      color: var(--accent);
-    }
-
-    .report-btn-sm.danger:hover {
-      border-color: #ef4444;
-      color: #ef4444;
-      background: rgba(239, 68, 68, 0.08);
     }
 
     @media (max-width: 720px) {
@@ -1495,11 +1252,7 @@
     <main id="content"></main>
 
     <footer>
-      <span>Hecho por uri (urililol) · Alojado gratis en GitHub Pages</span>
-      <button type="button" class="footer-admin-btn" id="openAdminReportsBtn" title="Solo administrador">
-        <span>🔒</span>
-        <span>Panel de reportes</span>
-      </button>
+      Hecho por uri (urililol) · Alojado gratis en GitHub Pages
     </footer>
   </div>
 
@@ -1576,22 +1329,6 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <!-- Modal Panel Admin de Reportes -->
-  <div class="modal-backdrop" id="adminModal" aria-hidden="true">
-    <div class="modal-box modal-wide" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
-      <div class="modal-head">
-        <div class="modal-title-wrap">
-          <div class="modal-badges">
-            <span class="card-cat">🔒 Administración</span>
-          </div>
-          <h3 class="modal-title" id="adminModalTitle">Buzón de reportes y sugerencias</h3>
-        </div>
-        <button class="modal-close" id="adminModalClose" aria-label="Cerrar">✕</button>
-      </div>
-      <div class="modal-body" id="adminModalBody"></div>
     </div>
   </div>
 
@@ -1896,7 +1633,6 @@
       messagingSenderId: "714367248904",
       appId: "1:714367248904:web:a931a785717336d5cbffbd"
     };
-    const ADMIN_EMAIL = "oriolsanbar@gmail.com";
     const FEEDBACK_COOLDOWN_MS = 20000;
     const FEEDBACK_COOLDOWN_KEY = "uri_hub_feedback_cooldown_v1";
 
@@ -2347,7 +2083,6 @@
 
     // ================= FIREBASE LAZY LOADER =================
     let fbCorePromise = null;
-    let fbAuthPromise = null;
 
     function getFirestoreClient() {
       if (!fbCorePromise) {
@@ -2364,20 +2099,6 @@
         })();
       }
       return fbCorePromise;
-    }
-
-    function getAuthClient() {
-      if (!fbAuthPromise) {
-        fbAuthPromise = (async () => {
-          const [{ fbApp }, authMod] = await Promise.all([
-            getFirestoreClient(),
-            import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js")
-          ]);
-          const auth = authMod.getAuth(fbApp);
-          return { auth, authMod };
-        })();
-      }
-      return fbAuthPromise;
     }
 
     // ================= MODAL DE FEEDBACK (PÚBLICO) =================
@@ -2524,356 +2245,9 @@
       }
     });
 
-    // ================= PANEL ADMIN DE REPORTES (SOLO ADMIN) =================
-    const openAdminReportsBtn = document.getElementById("openAdminReportsBtn");
-    const adminModal = document.getElementById("adminModal");
-    const adminModalClose = document.getElementById("adminModalClose");
-    const adminModalBody = document.getElementById("adminModalBody");
-
-    let adminReports = [];
-    let adminFilterApp = "all";
-    let adminFilterKind = "all";
-    let adminFilterStatus = "all";
-    let adminAuthListenerReady = false;
-
-    const STATUS_LABELS = {
-      open: "Pendiente",
-      reviewing: "Revisando",
-      resolved: "Resuelto"
-    };
-
-    function isVerifiedAdmin(user) {
-      return Boolean(
-        user &&
-        user.emailVerified &&
-        String(user.email || "").trim().toLowerCase() === ADMIN_EMAIL
-      );
-    }
-
-    function formatReportDate(ts) {
-      if (!ts || typeof ts.toDate !== "function") return "Ahora";
-      try {
-        return ts.toDate().toLocaleString("es-ES", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit"
-        });
-      } catch {
-        return "";
-      }
-    }
-
-    function renderAdminLogin(errorMsg = "") {
-      adminModalBody.innerHTML = `
-        <div class="admin-login-box">
-          <p>Inicia sesión con tu cuenta administradora (<strong>${escapeHtml(ADMIN_EMAIL)}</strong>) para leer, filtrar y gestionar todos los reportes y sugerencias.</p>
-          <button type="button" class="admin-google-btn" id="adminGoogleLoginBtn">
-            <span>🔑</span>
-            <span>Iniciar sesión con Google</span>
-          </button>
-          <details class="admin-alt-details">
-            <summary>O entrar con correo y contraseña</summary>
-            <form class="admin-alt-form" id="adminEmailForm">
-              <input type="email" id="adminEmailInput" class="fb-input" value="${escapeHtml(ADMIN_EMAIL)}" placeholder="Correo" required />
-              <input type="password" id="adminPassInput" class="fb-input" placeholder="Contraseña" required />
-              <button type="submit" class="action-primary" style="border:none;cursor:pointer;font-family:inherit;">
-                <span class="action-label"><span>Entrar</span></span>
-              </button>
-            </form>
-          </details>
-          <div class="fb-status ${errorMsg ? "show error" : ""}" id="adminAuthStatus">${escapeHtml(errorMsg)}</div>
-        </div>
-      `;
-
-      document.getElementById("adminGoogleLoginBtn").onclick = async () => {
-        const statusEl = document.getElementById("adminAuthStatus");
-        try {
-          const { auth, authMod } = await getAuthClient();
-          const provider = new authMod.GoogleAuthProvider();
-          provider.setCustomParameters({ login_hint: ADMIN_EMAIL });
-          await authMod.signInWithPopup(auth, provider);
-        } catch (err) {
-          let msg = "No se pudo iniciar sesión con Google.";
-          if (err && err.code === "auth/unauthorized-domain") {
-            msg = `Dominio no autorizado en Firebase Auth. Añade "${window.location.hostname}" en Firebase Console → Authentication → Settings → Authorized domains.`;
-          } else if (err && err.code === "auth/popup-closed-by-user") {
-            msg = "Ventana de inicio de sesión cerrada.";
-          }
-          if (statusEl) {
-            statusEl.className = "fb-status show error";
-            statusEl.textContent = msg;
-          }
-        }
-      };
-
-      document.getElementById("adminEmailForm").onsubmit = async ev => {
-        ev.preventDefault();
-        const email = document.getElementById("adminEmailInput").value.trim();
-        const pass = document.getElementById("adminPassInput").value;
-        const statusEl = document.getElementById("adminAuthStatus");
-        try {
-          const { auth, authMod } = await getAuthClient();
-          await authMod.signInWithEmailAndPassword(auth, email, pass);
-        } catch {
-          if (statusEl) {
-            statusEl.className = "fb-status show error";
-            statusEl.textContent = "Correo o contraseña incorrectos.";
-          }
-        }
-      };
-    }
-
-    function renderAdminDashboard() {
-      const openCount = adminReports.filter(r => r.status === "open").length;
-      const revCount = adminReports.filter(r => r.status === "reviewing").length;
-      const resCount = adminReports.filter(r => r.status === "resolved").length;
-
-      const appMap = new Map();
-      [...APPS, ...DESKTOP_APPS].forEach(a => appMap.set(toAppSlug(a), a.title));
-      adminReports.forEach(r => {
-        if (r.appId && !appMap.has(r.appId)) appMap.set(r.appId, r.appTitle || r.appId);
-      });
-
-      const filtered = adminReports.filter(r => {
-        if (adminFilterApp !== "all" && r.appId !== adminFilterApp) return false;
-        if (adminFilterKind !== "all" && r.kind !== adminFilterKind) return false;
-        if (adminFilterStatus !== "all" && r.status !== adminFilterStatus) return false;
-        return true;
-      });
-
-      const listHtml = filtered.length
-        ? filtered.map(r => {
-            const kindLabel = r.kind === "bug" ? "🐞 Error" : "💡 Sugerencia";
-            const kindClass = r.kind === "bug" ? "report-badge-bug" : "report-badge-suggestion";
-            const statusClass = `report-badge-${r.status || "open"}`;
-            const statusLabel = STATUS_LABELS[r.status] || "Pendiente";
-            return `
-              <div class="report-card" data-report-id="${escapeHtml(r.id)}">
-                <div class="report-head">
-                  <div class="report-badges">
-                    <span class="card-cat">${escapeHtml(r.appTitle || r.appId)}</span>
-                    <span class="meta-pill ${kindClass}">${kindLabel}</span>
-                    <span class="meta-pill ${statusClass}">${statusLabel}</span>
-                  </div>
-                  <span class="report-date">${escapeHtml(formatReportDate(r.createdAt))}</span>
-                </div>
-                <div class="report-msg">${escapeHtml(r.message)}</div>
-                <div class="report-meta">
-                  Autor: <strong>${escapeHtml(r.author || "Anónimo")}</strong>
-                </div>
-                <div class="report-controls">
-                  <select class="fb-select" data-action="status">
-                    <option value="open" ${r.status === "open" ? "selected" : ""}>Pendiente</option>
-                    <option value="reviewing" ${r.status === "reviewing" ? "selected" : ""}>Revisando</option>
-                    <option value="resolved" ${r.status === "resolved" ? "selected" : ""}>Resuelto</option>
-                  </select>
-                  <input
-                    type="text"
-                    class="fb-input"
-                    data-action="note-input"
-                    maxlength="500"
-                    value="${escapeHtml(r.adminNote || "")}"
-                    placeholder="Nota privada..."
-                  />
-                  <button type="button" class="report-btn-sm" data-action="save-note">Guardar</button>
-                  <button type="button" class="report-btn-sm danger" data-action="delete">Eliminar</button>
-                </div>
-              </div>
-            `;
-          }).join("")
-        : `<div class="empty" style="padding:36px 12px;">No hay reportes con los filtros actuales.</div>`;
-
-      adminModalBody.innerHTML = `
-        <div class="admin-bar">
-          <div class="admin-stats">
-            <span class="stat-pill">📬 Total: ${adminReports.length}</span>
-            <span class="meta-pill report-badge-open">Pendientes: ${openCount}</span>
-            <span class="meta-pill report-badge-reviewing">Revisando: ${revCount}</span>
-            <span class="meta-pill report-badge-resolved">Resueltos: ${resCount}</span>
-          </div>
-          <div style="display:flex;gap:8px;">
-            <button type="button" class="report-btn-sm" id="adminRefreshBtn">🔄 Actualizar</button>
-            <button type="button" class="report-btn-sm danger" id="adminLogoutBtn">Salir</button>
-          </div>
-        </div>
-
-        <div class="admin-filters">
-          <select class="fb-select" id="adminFilterApp">
-            <option value="all">Todas las apps</option>
-            ${[...appMap.entries()].map(([slug, title]) => `
-              <option value="${escapeHtml(slug)}" ${adminFilterApp === slug ? "selected" : ""}>${escapeHtml(title)}</option>
-            `).join("")}
-          </select>
-          <select class="fb-select" id="adminFilterKind">
-            <option value="all" ${adminFilterKind === "all" ? "selected" : ""}>Todos los tipos</option>
-            <option value="bug" ${adminFilterKind === "bug" ? "selected" : ""}>🐞 Errores</option>
-            <option value="suggestion" ${adminFilterKind === "suggestion" ? "selected" : ""}>💡 Sugerencias</option>
-          </select>
-          <select class="fb-select" id="adminFilterStatus">
-            <option value="all" ${adminFilterStatus === "all" ? "selected" : ""}>Todos los estados</option>
-            <option value="open" ${adminFilterStatus === "open" ? "selected" : ""}>Pendiente</option>
-            <option value="reviewing" ${adminFilterStatus === "reviewing" ? "selected" : ""}>Revisando</option>
-            <option value="resolved" ${adminFilterStatus === "resolved" ? "selected" : ""}>Resuelto</option>
-          </select>
-        </div>
-
-        <div class="admin-list" id="adminReportsList">${listHtml}</div>
-      `;
-
-      document.getElementById("adminFilterApp").onchange = e => {
-        adminFilterApp = e.target.value;
-        renderAdminDashboard();
-      };
-      document.getElementById("adminFilterKind").onchange = e => {
-        adminFilterKind = e.target.value;
-        renderAdminDashboard();
-      };
-      document.getElementById("adminFilterStatus").onchange = e => {
-        adminFilterStatus = e.target.value;
-        renderAdminDashboard();
-      };
-      document.getElementById("adminRefreshBtn").onclick = loadAdminReports;
-      document.getElementById("adminLogoutBtn").onclick = async () => {
-        const { auth, authMod } = await getAuthClient();
-        await authMod.signOut(auth);
-      };
-
-      const listEl = document.getElementById("adminReportsList");
-      listEl.onchange = async e => {
-        const sel = e.target.closest('select[data-action="status"]');
-        if (!sel) return;
-        const card = sel.closest(".report-card");
-        const id = card.dataset.reportId;
-        const newStatus = sel.value;
-        try {
-          const { db, fs } = await getFirestoreClient();
-          await fs.updateDoc(fs.doc(db, "reports", id), {
-            status: newStatus,
-            updatedAt: fs.serverTimestamp()
-          });
-          const item = adminReports.find(r => r.id === id);
-          if (item) item.status = newStatus;
-          renderAdminDashboard();
-        } catch (err) {
-          console.error(err);
-          alert("Error actualizando el estado.");
-        }
-      };
-
-      listEl.onclick = async e => {
-        const btn = e.target.closest("button[data-action]");
-        if (!btn) return;
-        const card = btn.closest(".report-card");
-        const id = card.dataset.reportId;
-        const action = btn.dataset.action;
-
-        if (action === "save-note") {
-          const input = card.querySelector('input[data-action="note-input"]');
-          const note = input ? input.value.trim().slice(0, 500) : "";
-          btn.disabled = true;
-          btn.textContent = "Guardando...";
-          try {
-            const { db, fs } = await getFirestoreClient();
-            await fs.updateDoc(fs.doc(db, "reports", id), {
-              adminNote: note,
-              updatedAt: fs.serverTimestamp()
-            });
-            const item = adminReports.find(r => r.id === id);
-            if (item) item.adminNote = note;
-            btn.textContent = "Guardado ✓";
-            setTimeout(() => { btn.disabled = false; btn.textContent = "Guardar"; }, 1200);
-          } catch (err) {
-            console.error(err);
-            btn.disabled = false;
-            btn.textContent = "Error";
-          }
-        } else if (action === "delete") {
-          if (!confirm("¿Eliminar este reporte permanentemente?")) return;
-          try {
-            const { db, fs } = await getFirestoreClient();
-            await fs.deleteDoc(fs.doc(db, "reports", id));
-            adminReports = adminReports.filter(r => r.id !== id);
-            renderAdminDashboard();
-          } catch (err) {
-            console.error(err);
-            alert("No se pudo eliminar el reporte.");
-          }
-        }
-      };
-    }
-
-    async function loadAdminReports() {
-      adminModalBody.innerHTML = `<div class="empty" style="padding:36px 12px;">Cargando reportes...</div>`;
-      try {
-        const { db, fs } = await getFirestoreClient();
-        const q = fs.query(fs.collection(db, "reports"), fs.orderBy("createdAt", "desc"));
-        const snap = await fs.getDocs(q);
-        adminReports = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        renderAdminDashboard();
-      } catch (err) {
-        console.error("Error leyendo reportes:", err);
-        adminModalBody.innerHTML = `<div class="empty" style="padding:36px 12px;">No se pudieron cargar los reportes (${escapeHtml(err && err.code ? err.code : "error")}).</div>`;
-      }
-    }
-
-    async function openAdminModal() {
-      adminModal.classList.add("open");
-      adminModal.setAttribute("aria-hidden", "false");
-      document.body.style.overflow = "hidden";
-      adminModalBody.innerHTML = `<div class="empty" style="padding:36px 12px;">Comprobando sesión...</div>`;
-
-      try {
-        const { auth, authMod } = await getAuthClient();
-        if (!adminAuthListenerReady) {
-          adminAuthListenerReady = true;
-          authMod.onAuthStateChanged(auth, async user => {
-            if (!adminModal.classList.contains("open")) return;
-            if (!user) {
-              renderAdminLogin();
-              return;
-            }
-            if (!isVerifiedAdmin(user)) {
-              await authMod.signOut(auth);
-              renderAdminLogin(`Acceso restringido: la cuenta "${user.email || ""}" no es administradora.`);
-              return;
-            }
-            loadAdminReports();
-          });
-        } else {
-          const user = auth.currentUser;
-          if (!user) {
-            renderAdminLogin();
-          } else if (!isVerifiedAdmin(user)) {
-            await authMod.signOut(auth);
-            renderAdminLogin("Acceso restringido: solo la cuenta administradora puede ver los reportes.");
-          } else {
-            loadAdminReports();
-          }
-        }
-      } catch (err) {
-        console.error(err);
-        renderAdminLogin("Error cargando Firebase Auth. Revisa tu conexión.");
-      }
-    }
-
-    function closeAdminModal() {
-      adminModal.classList.remove("open");
-      adminModal.setAttribute("aria-hidden", "true");
-      document.body.style.overflow = "";
-    }
-
-    openAdminReportsBtn.addEventListener("click", openAdminModal);
-    adminModalClose.addEventListener("click", closeAdminModal);
-    adminModal.addEventListener("click", e => {
-      if (e.target === adminModal) closeAdminModal();
-    });
-
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
         if (feedbackModal.classList.contains("open")) { closeFeedbackModal(); return; }
-        if (adminModal.classList.contains("open")) { closeAdminModal(); return; }
         if (detailsModal.classList.contains("open")) { closeDetailsModal(); return; }
       }
       if (!detailsModal.classList.contains("open")) return;
