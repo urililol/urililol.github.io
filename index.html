@@ -747,6 +747,42 @@
       color: var(--gold);
     }
 
+    /* Botón compacto de sugerencia / reporte junto a Detalles */
+    .action-feedback {
+      flex-shrink: 0;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--meta-bg);
+      color: var(--muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.18s ease, border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .action-feedback svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    .action-feedback:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--pill-bg);
+    }
+
+    .card.featured .action-feedback:hover {
+      border-color: var(--gold-bright);
+      color: var(--gold);
+      background: var(--gold-pill-bg);
+    }
+
     .empty {
       text-align: center;
       padding: 64px 20px;
@@ -759,6 +795,33 @@
       margin-top: 68px;
       color: var(--muted);
       font-size: 0.86rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .footer-admin-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      opacity: 0.78;
+      transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+    }
+
+    .footer-admin-btn:hover {
+      opacity: 1;
+      border-color: var(--accent);
+      color: var(--accent);
     }
 
     /* ================= MODAL DE DETALLES ================= */
@@ -1048,6 +1111,347 @@
       padding: 11px 22px;
     }
 
+    /* ================= MODAL DE FEEDBACK & PANEL ADMIN ================= */
+    .modal-box.modal-compact {
+      max-width: 520px;
+    }
+
+    .modal-box.modal-wide {
+      max-width: 860px;
+    }
+
+    .fb-kind-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .fb-kind-btn {
+      border: 1.5px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 700;
+      padding: 11px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: all 0.16s ease;
+    }
+
+    .fb-kind-btn:hover {
+      border-color: var(--accent);
+    }
+
+    .fb-kind-btn.active[data-kind="bug"] {
+      border-color: #ef4444;
+      background: rgba(239, 68, 68, 0.12);
+      color: #ef4444;
+    }
+
+    .fb-kind-btn.active[data-kind="suggestion"] {
+      border-color: var(--accent);
+      background: var(--pill-bg);
+      color: var(--pill-text);
+    }
+
+    .fb-field {
+      margin-bottom: 14px;
+    }
+
+    .fb-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .fb-label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .fb-counter {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .fb-input,
+    .fb-textarea,
+    .fb-select {
+      width: 100%;
+      padding: 10px 13px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.92rem;
+      outline: none;
+      transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .fb-textarea {
+      min-height: 118px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    .fb-input:focus,
+    .fb-textarea:focus,
+    .fb-select:focus {
+      background: var(--surface);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+    }
+
+    .fb-honeypot {
+      position: absolute;
+      left: -9999px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .fb-status {
+      padding: 10px 13px;
+      border-radius: 11px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      line-height: 1.45;
+      margin-top: 10px;
+      display: none;
+    }
+
+    .fb-status.show { display: block; }
+    .fb-status.error {
+      background: rgba(239, 68, 68, 0.12);
+      color: #ef4444;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+    .fb-status.success {
+      background: rgba(16, 185, 129, 0.12);
+      color: #10b981;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    /* Panel Admin de Reportes */
+    .admin-login-box {
+      text-align: center;
+      padding: 18px 8px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .admin-login-box p {
+      color: var(--muted);
+      font-size: 0.92rem;
+      max-width: 440px;
+      line-height: 1.5;
+    }
+
+    .admin-google-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 11px 22px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .admin-google-btn:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+      background: var(--pill-bg);
+    }
+
+    .admin-alt-details {
+      width: 100%;
+      max-width: 360px;
+      text-align: left;
+      margin-top: 6px;
+    }
+
+    .admin-alt-details summary {
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-align: center;
+      user-select: none;
+    }
+
+    .admin-alt-form {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .admin-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .admin-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .admin-filters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .admin-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .report-card {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .report-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .report-badges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .report-badge-bug {
+      background: rgba(239, 68, 68, 0.14);
+      color: #ef4444;
+    }
+
+    .report-badge-suggestion {
+      background: var(--pill-bg);
+      color: var(--pill-text);
+    }
+
+    .report-badge-open {
+      background: rgba(245, 158, 11, 0.18);
+      color: #d97706;
+    }
+
+    .report-badge-reviewing {
+      background: rgba(14, 165, 233, 0.16);
+      color: #0284c7;
+    }
+
+    .report-badge-resolved {
+      background: rgba(16, 185, 129, 0.16);
+      color: #10b981;
+    }
+
+    [data-theme="dark"] .report-badge-open { color: #fbbf24; }
+    [data-theme="dark"] .report-badge-reviewing { color: #38bdf8; }
+
+    .report-date {
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .report-msg {
+      font-size: 0.93rem;
+      line-height: 1.55;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .report-meta {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .report-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .report-controls .fb-select {
+      width: auto;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .report-controls .fb-input {
+      flex: 1;
+      min-width: 180px;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+    }
+
+    .report-btn-sm {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 6px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .report-btn-sm:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .report-btn-sm.danger:hover {
+      border-color: #ef4444;
+      color: #ef4444;
+      background: rgba(239, 68, 68, 0.08);
+    }
+
     @media (max-width: 720px) {
       .toolbar {
         flex-direction: column;
@@ -1091,7 +1495,11 @@
     <main id="content"></main>
 
     <footer>
-      Hecho por uri (urililol) · Alojado gratis en GitHub Pages
+      <span>Hecho por uri (urililol) · Alojado gratis en GitHub Pages</span>
+      <button type="button" class="footer-admin-btn" id="openAdminReportsBtn" title="Solo administrador">
+        <span>🔒</span>
+        <span>Panel de reportes</span>
+      </button>
     </footer>
   </div>
 
@@ -1110,6 +1518,83 @@
     </div>
   </div>
 
+  <!-- Modal de Sugerencias / Reportes -->
+  <div class="modal-backdrop" id="feedbackModal" aria-hidden="true">
+    <div class="modal-box modal-compact" role="dialog" aria-modal="true" aria-labelledby="fbModalTitle">
+      <div class="modal-head">
+        <div class="modal-title-wrap">
+          <div class="modal-badges">
+            <span class="card-cat" id="fbAppBadge">App</span>
+          </div>
+          <h3 class="modal-title" id="fbModalTitle">Enviar sugerencia o reporte</h3>
+        </div>
+        <button class="modal-close" id="fbModalClose" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="feedbackForm" novalidate>
+        <div class="modal-body">
+          <div class="fb-kind-row">
+            <button type="button" class="fb-kind-btn active" data-kind="bug">🐞 Reportar error</button>
+            <button type="button" class="fb-kind-btn" data-kind="suggestion">💡 Sugerencia</button>
+          </div>
+
+          <div class="fb-field">
+            <div class="fb-label-row">
+              <label class="fb-label" for="fbMessage">Mensaje</label>
+              <span class="fb-counter" id="fbCharCount">0 / 2000</span>
+            </div>
+            <textarea
+              id="fbMessage"
+              class="fb-textarea"
+              maxlength="2000"
+              placeholder="Cuéntame qué error has encontrado o qué mejora te gustaría ver..."
+              required
+            ></textarea>
+          </div>
+
+          <div class="fb-field">
+            <div class="fb-label-row">
+              <label class="fb-label" for="fbAuthor">Tu nombre o contacto (opcional)</label>
+            </div>
+            <input
+              type="text"
+              id="fbAuthor"
+              class="fb-input"
+              maxlength="60"
+              placeholder="Ej. Alex / @usuario (puedes dejarlo vacío)"
+            />
+          </div>
+
+          <input type="text" id="fbWebsite" class="fb-honeypot" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <div class="fb-status" id="fbStatus" role="status" aria-live="polite"></div>
+        </div>
+        <div class="modal-foot">
+          <button class="action-details" type="button" id="fbCancelBtn">Cancelar</button>
+          <button class="action-primary" type="submit" id="fbSubmitBtn" style="border:none;cursor:pointer;font-family:inherit;">
+            <span class="action-label">
+              <span id="fbSubmitLabel">Enviar</span>
+            </span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Panel Admin de Reportes -->
+  <div class="modal-backdrop" id="adminModal" aria-hidden="true">
+    <div class="modal-box modal-wide" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+      <div class="modal-head">
+        <div class="modal-title-wrap">
+          <div class="modal-badges">
+            <span class="card-cat">🔒 Administración</span>
+          </div>
+          <h3 class="modal-title" id="adminModalTitle">Buzón de reportes y sugerencias</h3>
+        </div>
+        <button class="modal-close" id="adminModalClose" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body" id="adminModalBody"></div>
+    </div>
+  </div>
+
   <script>
     // Iconos automáticos para cada categoría (puedes añadir nuevas categorías sin tocar nada más)
     const CATEGORY_ICONS = {
@@ -1122,10 +1607,13 @@
 
     // =========================================================================
     // 🌐 AQUÍ AÑADES TUS APPS WEB
-    //    Pon beta: true en cualquier app para marcarla como "En desarrollo / Beta"
+    //    - beta: true      -> marca la app como "En desarrollo / Beta"
+    //    - feedback: true  -> muestra el botón compacto 💬 para reportes/sugerencias
+    //                         (pon false si la app ya tiene feedback integrado dentro)
     // =========================================================================
     const APPS = [
       {
+        id: "uninotas",
         title: "UniNotas",
         description: "Controla tu expediente universitario, calcula la nota exacta que necesitas en los finales y simula escenarios en tiempo real.",
         category: "Herramientas",
@@ -1135,6 +1623,7 @@
         isNew: true,
         featured: true,
         beta: false,
+        feedback: false,
         image: "./notas/portada.jpeg",
         details: "Aplicación web para llevar el control completo de tus notas universitarias por cuatrimestre. Incluye calculadora de finales y simulador '¿Qué pasaría si…?', motor de cálculo con pesos, recuperaciones y compensaciones, gráficas de evolución, importación directa desde Excel (.xlsx/.ods) y sincronización en la nube.",
         features: [
@@ -1148,6 +1637,7 @@
         ]
       },
       {
+        id: "vinyl-vault-web",
         title: "Vinyl Vault Web",
         description: "Cataloga, organiza y consulta tu colección de vinilos desde cualquier navegador.",
         category: "Herramientas",
@@ -1157,6 +1647,7 @@
         isNew: false,
         featured: true,
         beta: false,
+        feedback: false,
         image: "./VinylVault-Web/portada.jpeg",
         details: "Versión web de Vinyl Vault pensada para llevar el control de tu colección de discos de vinilo desde cualquier dispositivo, sin necesidad de instalar nada y conectada a base de datos en la nube.",
         features: [
@@ -1169,6 +1660,31 @@
         ]
       },
       {
+        id: "vector-atc",
+        title: "Vector ATC",
+        description: "Controla el tráfico aéreo en radar y diseña y expande tu propio aeropuerto y espacio aéreo.",
+        category: "Juegos",
+        emoji: "📡",
+        gradient: "linear-gradient(135deg, #0f172a, #0ea5e9)",
+        url: "./Vector-ATC/",
+        isNew: true,
+        featured: false,
+        beta: true,
+        feedback: true,
+        image: "./Vector-ATC/portada.jpeg",
+        details: "Simulador de control de tráfico aéreo (ATC) y construcción aeroportuaria con 3 modos independientes: Control Clásico (radar estilo Endless ATC), Modo Simple (arquitecto TMA con waypoints propios, editor STAR/SID y expansión) y Modo Avanzado (construye terminales, stands, taxiways, pistas cruzadas y desbloquea 28 mejoras). Incluye Barcelona (LEBL), Madrid (LEMD), Palma (LEPA) e importador .txt de Endless ATC.",
+        features: [
+          "3 modos: Control Clásico, Arquitecto TMA y Airport Tycoon",
+          "Expande y diseña tu aeropuerto: pistas, terminales y taxiways",
+          "Espacio aéreo propio con waypoints, rutas STAR/SID y holds",
+          "Mapas reales (LEBL, LEMD, LEPA) + importador Endless ATC"
+        ],
+        screenshots: [
+          "./Vector-ATC/portada.jpeg"
+        ]
+      },
+      {
+        id: "sunkenship",
         title: "Sunkenship",
         description: "Mantén tu barco a flote en solitario o cooperativo online 3D reparando grietas, achicando agua y sobreviviendo al océano.",
         category: "Juegos",
@@ -1178,6 +1694,7 @@
         isNew: true,
         featured: false,
         beta: true,
+        feedback: true,
         image: "./Sunkenship/portada.jpeg",
         details: "Juego 3D de supervivencia marítima en solitario (con Coco, tu grumete mono IA) o en cooperativo online P2P con chat de voz de proximidad 3D. Sella grietas con brea, clava tablas, achica agua, esquiva arrecifes y krakens, y mejora tu barco en el puerto.",
         features: [
@@ -1191,6 +1708,7 @@
         ]
       },
       {
+        id: "1st-and-goal",
         title: "1st & Goal",
         description: "Adaptación digital fiel al juego de mesa de fútbol americano con cartas tácticas, dados personalizados y multijugador online.",
         category: "Juegos",
@@ -1200,6 +1718,7 @@
         isNew: true,
         featured: false,
         beta: false,
+        feedback: true,
         image: "./1standgoal/portada.jpeg",
         details: "El clásico duelo táctico de fútbol americano en versión web con las cartas, dados y reglas oficiales. Juega contra la IA en 3 niveles de dificultad, en modo 2 jugadores en un mismo dispositivo o en salas online en vivo con Modo TV Espectador y los 32 equipos de la NFL.",
         features: [
@@ -1213,6 +1732,7 @@
         ]
       },
       {
+        id: "carrier-wire",
         title: "Carrier Wire",
         description: "Aterriza un caza sobre un portaaviones controlando velocidad, ángulo y gancho de frenado.",
         category: "Juegos",
@@ -1222,6 +1742,7 @@
         isNew: false,
         featured: false,
         beta: false,
+        feedback: true,
         image: "./carrier-wire/portada.jpeg",
         details: "Desafío de aterrizaje de precisión en la cubierta de un portaaviones. Regula tu potencia, corrige el ángulo de descenso y toca pista en el punto exacto para enganchar el cable de frenado.",
         features: [
@@ -1234,6 +1755,7 @@
         ]
       },
       {
+        id: "rivers",
         title: "Rivers",
         description: "Desciende por ríos llenos de corrientes y obstáculos poniendo a prueba tus reflejos.",
         category: "Juegos",
@@ -1243,6 +1765,7 @@
         isNew: false,
         featured: false,
         beta: true,
+        feedback: true,
         image: "./Rivers/portada.jpeg",
         details: "Juego arcade de descenso fluvial en el que deberás esquivar obstáculos, dominar la corriente y mantener el ritmo para llegar lo más lejos posible.",
         features: [
@@ -1255,6 +1778,7 @@
         ]
       },
       {
+        id: "orbitalsim-3d",
         title: "OrbitalSim 3D",
         description: "Simulador interactivo en 3D para visualizar órbitas y trayectorias espaciales.",
         category: "Herramientas",
@@ -1264,6 +1788,7 @@
         isNew: true,
         featured: false,
         beta: false,
+        feedback: true,
         image: "./OMS/portada.jpeg",
         details: "Simulador orbital en tres dimensiones que permite explorar trayectorias gravitatorias y el comportamiento de cuerpos en órbita directamente desde tu navegador.",
         features: [
@@ -1276,6 +1801,7 @@
         ]
       },
       {
+        id: "ai-training",
         title: "AI Training",
         description: "Observa cómo una IA aprende generación tras generación a aterrizar un cohete por sí sola.",
         category: "Experimentos",
@@ -1285,6 +1811,7 @@
         isNew: false,
         featured: false,
         beta: false,
+        feedback: true,
         image: "./AI Training/portada.jpeg",
         details: "Experimento de entrenamiento evolutivo en tiempo real: varios cohetes controlados por inteligencia artificial prueban, fallan y mejoran en cada generación hasta dominar un aterrizaje suave y preciso.",
         features: [
@@ -1303,6 +1830,7 @@
     // =========================================================================
     const DESKTOP_APPS = [
       {
+        id: "vinyl-vault-desktop",
         title: "Vinyl Vault Desktop",
         description: "App nativa para Windows para gestionar y llevar el registro de tu colección de vinilos.",
         platform: "Windows",
@@ -1315,6 +1843,7 @@
         isNew: false,
         featured: true,
         beta: false,
+        feedback: true,
         image: "./Descargas/VinylVault.jpeg",
         details: "Versión de escritorio para Windows de Vinyl Vault. Diseñada para ofrecer una experiencia rápida y nativa con la que organizar, buscar y seguir toda tu colección de discos de vinilo.",
         features: [
@@ -1354,8 +1883,33 @@
     }
 
     const INFO_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
+    const FEEDBACK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg>`;
     const DOWNLOAD_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
     const PLAY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+
+    // Configuración Firebase (proyecto dedicado para reportes y sugerencias)
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAAOqviHFG_D5g1yU6Gg6mzJ5Pedtc7SP8",
+      authDomain: "lliga-69d66.firebaseapp.com",
+      projectId: "lliga-69d66",
+      storageBucket: "lliga-69d66.firebasestorage.app",
+      messagingSenderId: "714367248904",
+      appId: "1:714367248904:web:a931a785717336d5cbffbd"
+    };
+    const ADMIN_EMAIL = "oriolsanbar@gmail.com";
+    const FEEDBACK_COOLDOWN_MS = 20000;
+    const FEEDBACK_COOLDOWN_KEY = "uri_hub_feedback_cooldown_v1";
+
+    function toAppSlug(app) {
+      const raw = String((app && (app.id || app.title)) || "app")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^[-_]+|[-_]+$/g, "")
+        .slice(0, 60);
+      return /^[a-z0-9]/.test(raw) ? raw : "app";
+    }
 
     function getAllCategories() {
       return [...new Set(APPS.map(a => a.category || "Otros"))];
@@ -1464,6 +2018,22 @@
         `;
       }
 
+      const hasFeedback = Boolean(app.feedback);
+      const feedbackActionHtml = hasFeedback
+        ? `
+          <button
+            class="action-feedback"
+            type="button"
+            data-feedback-type="${type}"
+            data-feedback-index="${index}"
+            title="Enviar sugerencia o reportar error"
+            aria-label="Sugerencia o reporte para ${escapeHtml(app.title)}"
+          >
+            ${FEEDBACK_ICON}
+          </button>
+        `
+        : "";
+
       return `
         <article class="card ${isFeatured ? "featured" : ""} ${isBeta ? "is-beta" : ""}">
           <div class="card-banner" style="${bannerStyle}" data-detail-type="${type}" data-detail-index="${index}" title="Ver detalles">
@@ -1482,6 +2052,7 @@
                 ${INFO_ICON}
                 <span>Detalles</span>
               </button>
+              ${feedbackActionHtml}
             </div>
           </div>
         </article>
@@ -1705,8 +2276,13 @@
         `;
       }
 
+      const modalFeedbackBtnHtml = app.feedback
+        ? `<button class="action-details" type="button" id="modalOpenFeedback">${FEEDBACK_ICON}<span>Sugerencia / Error</span></button>`
+        : "";
+
       modalFoot.innerHTML = `
         <button class="action-details" type="button" id="modalCloseFooter">Cerrar</button>
+        ${modalFeedbackBtnHtml}
         ${ctaHtml}
       `;
 
@@ -1735,6 +2311,13 @@
       }
 
       document.getElementById("modalCloseFooter").onclick = closeDetailsModal;
+      const modalFbBtn = document.getElementById("modalOpenFeedback");
+      if (modalFbBtn) {
+        modalFbBtn.onclick = () => {
+          closeDetailsModal();
+          openFeedbackModal(type, index);
+        };
+      }
       detailsModal.classList.add("open");
       detailsModal.setAttribute("aria-hidden", "false");
       document.body.style.overflow = "hidden";
@@ -1747,6 +2330,11 @@
     }
 
     contentEl.addEventListener("click", e => {
+      const fbTrigger = e.target.closest("[data-feedback-index]");
+      if (fbTrigger) {
+        openFeedbackModal(fbTrigger.dataset.feedbackType, Number(fbTrigger.dataset.feedbackIndex));
+        return;
+      }
       const trigger = e.target.closest("[data-detail-index]");
       if (!trigger) return;
       openDetailsModal(trigger.dataset.detailType, Number(trigger.dataset.detailIndex));
@@ -1757,9 +2345,538 @@
       if (e.target === detailsModal) closeDetailsModal();
     });
 
+    // ================= FIREBASE LAZY LOADER =================
+    let fbCorePromise = null;
+    let fbAuthPromise = null;
+
+    function getFirestoreClient() {
+      if (!fbCorePromise) {
+        fbCorePromise = (async () => {
+          const [appMod, fsMod] = await Promise.all([
+            import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"),
+            import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js")
+          ]);
+          const fbApp = appMod.getApps().length
+            ? appMod.getApps()[0]
+            : appMod.initializeApp(FIREBASE_CONFIG);
+          const db = fsMod.getFirestore(fbApp);
+          return { fbApp, db, fs: fsMod };
+        })();
+      }
+      return fbCorePromise;
+    }
+
+    function getAuthClient() {
+      if (!fbAuthPromise) {
+        fbAuthPromise = (async () => {
+          const [{ fbApp }, authMod] = await Promise.all([
+            getFirestoreClient(),
+            import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js")
+          ]);
+          const auth = authMod.getAuth(fbApp);
+          return { auth, authMod };
+        })();
+      }
+      return fbAuthPromise;
+    }
+
+    // ================= MODAL DE FEEDBACK (PÚBLICO) =================
+    const feedbackModal = document.getElementById("feedbackModal");
+    const fbModalClose = document.getElementById("fbModalClose");
+    const fbCancelBtn = document.getElementById("fbCancelBtn");
+    const feedbackForm = document.getElementById("feedbackForm");
+    const fbAppBadge = document.getElementById("fbAppBadge");
+    const fbModalTitle = document.getElementById("fbModalTitle");
+    const fbMessage = document.getElementById("fbMessage");
+    const fbAuthor = document.getElementById("fbAuthor");
+    const fbWebsite = document.getElementById("fbWebsite");
+    const fbCharCount = document.getElementById("fbCharCount");
+    const fbStatus = document.getElementById("fbStatus");
+    const fbSubmitBtn = document.getElementById("fbSubmitBtn");
+    const fbSubmitLabel = document.getElementById("fbSubmitLabel");
+    const fbKindBtns = feedbackForm.querySelectorAll(".fb-kind-btn");
+
+    let activeFeedbackApp = null;
+    let activeFeedbackKind = "bug";
+
+    function setFbStatus(type, text) {
+      if (!text) {
+        fbStatus.className = "fb-status";
+        fbStatus.textContent = "";
+        return;
+      }
+      fbStatus.className = `fb-status show ${type}`;
+      fbStatus.textContent = text;
+    }
+
+    function setFeedbackKind(kind) {
+      activeFeedbackKind = kind === "suggestion" ? "suggestion" : "bug";
+      fbKindBtns.forEach(btn => btn.classList.toggle("active", btn.dataset.kind === activeFeedbackKind));
+      fbMessage.placeholder = activeFeedbackKind === "bug"
+        ? "Describe el error que encontraste y cómo reproducirlo..."
+        : "Cuéntame qué función o mejora te gustaría ver en esta app...";
+    }
+
+    fbKindBtns.forEach(btn => {
+      btn.addEventListener("click", () => setFeedbackKind(btn.dataset.kind));
+    });
+
+    fbMessage.addEventListener("input", () => {
+      fbCharCount.textContent = `${fbMessage.value.length} / 2000`;
+    });
+
+    function openFeedbackModal(type, index) {
+      const app = type === "web" ? APPS[index] : DESKTOP_APPS[index];
+      if (!app) return;
+      activeFeedbackApp = app;
+
+      fbAppBadge.textContent = `${app.emoji || "🚀"} ${app.title}`;
+      fbModalTitle.textContent = `Feedback · ${app.title}`;
+      setFeedbackKind("bug");
+      fbMessage.value = "";
+      fbAuthor.value = "";
+      fbWebsite.value = "";
+      fbCharCount.textContent = "0 / 2000";
+      setFbStatus("", "");
+      fbSubmitBtn.disabled = false;
+      fbSubmitLabel.textContent = "Enviar";
+
+      feedbackModal.classList.add("open");
+      feedbackModal.setAttribute("aria-hidden", "false");
+      document.body.style.overflow = "hidden";
+      setTimeout(() => fbMessage.focus(), 60);
+    }
+
+    function closeFeedbackModal() {
+      feedbackModal.classList.remove("open");
+      feedbackModal.setAttribute("aria-hidden", "true");
+      document.body.style.overflow = "";
+    }
+
+    fbModalClose.addEventListener("click", closeFeedbackModal);
+    fbCancelBtn.addEventListener("click", closeFeedbackModal);
+    feedbackModal.addEventListener("click", e => {
+      if (e.target === feedbackModal) closeFeedbackModal();
+    });
+
+    feedbackForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!activeFeedbackApp) return;
+
+      // Honeypot anti-bot
+      if (fbWebsite.value.trim()) {
+        setFbStatus("success", "✅ ¡Gracias! Mensaje enviado.");
+        setTimeout(closeFeedbackModal, 900);
+        return;
+      }
+
+      const message = fbMessage.value.trim();
+      const author = fbAuthor.value.trim();
+
+      if (message.length < 5) {
+        setFbStatus("error", "Escribe al menos 5 caracteres para poder entender tu reporte o sugerencia.");
+        fbMessage.focus();
+        return;
+      }
+
+      try {
+        const lastSent = Number(localStorage.getItem(FEEDBACK_COOLDOWN_KEY) || 0);
+        if (lastSent && Date.now() - lastSent < FEEDBACK_COOLDOWN_MS) {
+          const waitSec = Math.ceil((FEEDBACK_COOLDOWN_MS - (Date.now() - lastSent)) / 1000);
+          setFbStatus("error", `Espera ${waitSec}s antes de enviar otro reporte.`);
+          return;
+        }
+      } catch {}
+
+      fbSubmitBtn.disabled = true;
+      fbSubmitLabel.textContent = "Enviando...";
+      setFbStatus("", "");
+
+      try {
+        const { db, fs } = await getFirestoreClient();
+        await fs.addDoc(fs.collection(db, "reports"), {
+          appId: toAppSlug(activeFeedbackApp),
+          appTitle: String(activeFeedbackApp.title || "App").trim().slice(0, 80),
+          kind: activeFeedbackKind,
+          message: message.slice(0, 2000),
+          author: author.slice(0, 60),
+          pageUrl: String(window.location.href || "").slice(0, 300),
+          userAgent: String(navigator.userAgent || "").slice(0, 300),
+          status: "open",
+          adminNote: "",
+          createdAt: fs.serverTimestamp(),
+          updatedAt: fs.serverTimestamp()
+        });
+
+        try { localStorage.setItem(FEEDBACK_COOLDOWN_KEY, String(Date.now())); } catch {}
+        setFbStatus("success", "✅ ¡Gracias! Tu reporte se ha guardado correctamente.");
+        fbMessage.value = "";
+        fbCharCount.textContent = "0 / 2000";
+        fbSubmitLabel.textContent = "Enviado ✓";
+        setTimeout(() => {
+          closeFeedbackModal();
+        }, 1200);
+      } catch (err) {
+        console.error("Error enviando feedback:", err);
+        fbSubmitBtn.disabled = false;
+        fbSubmitLabel.textContent = "Enviar";
+        setFbStatus("error", "No se pudo enviar el reporte. Comprueba tu conexión e inténtalo de nuevo.");
+      }
+    });
+
+    // ================= PANEL ADMIN DE REPORTES (SOLO ADMIN) =================
+    const openAdminReportsBtn = document.getElementById("openAdminReportsBtn");
+    const adminModal = document.getElementById("adminModal");
+    const adminModalClose = document.getElementById("adminModalClose");
+    const adminModalBody = document.getElementById("adminModalBody");
+
+    let adminReports = [];
+    let adminFilterApp = "all";
+    let adminFilterKind = "all";
+    let adminFilterStatus = "all";
+    let adminAuthListenerReady = false;
+
+    const STATUS_LABELS = {
+      open: "Pendiente",
+      reviewing: "Revisando",
+      resolved: "Resuelto"
+    };
+
+    function isVerifiedAdmin(user) {
+      return Boolean(
+        user &&
+        user.emailVerified &&
+        String(user.email || "").trim().toLowerCase() === ADMIN_EMAIL
+      );
+    }
+
+    function formatReportDate(ts) {
+      if (!ts || typeof ts.toDate !== "function") return "Ahora";
+      try {
+        return ts.toDate().toLocaleString("es-ES", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+      } catch {
+        return "";
+      }
+    }
+
+    function renderAdminLogin(errorMsg = "") {
+      adminModalBody.innerHTML = `
+        <div class="admin-login-box">
+          <p>Inicia sesión con tu cuenta administradora (<strong>${escapeHtml(ADMIN_EMAIL)}</strong>) para leer, filtrar y gestionar todos los reportes y sugerencias.</p>
+          <button type="button" class="admin-google-btn" id="adminGoogleLoginBtn">
+            <span>🔑</span>
+            <span>Iniciar sesión con Google</span>
+          </button>
+          <details class="admin-alt-details">
+            <summary>O entrar con correo y contraseña</summary>
+            <form class="admin-alt-form" id="adminEmailForm">
+              <input type="email" id="adminEmailInput" class="fb-input" value="${escapeHtml(ADMIN_EMAIL)}" placeholder="Correo" required />
+              <input type="password" id="adminPassInput" class="fb-input" placeholder="Contraseña" required />
+              <button type="submit" class="action-primary" style="border:none;cursor:pointer;font-family:inherit;">
+                <span class="action-label"><span>Entrar</span></span>
+              </button>
+            </form>
+          </details>
+          <div class="fb-status ${errorMsg ? "show error" : ""}" id="adminAuthStatus">${escapeHtml(errorMsg)}</div>
+        </div>
+      `;
+
+      document.getElementById("adminGoogleLoginBtn").onclick = async () => {
+        const statusEl = document.getElementById("adminAuthStatus");
+        try {
+          const { auth, authMod } = await getAuthClient();
+          const provider = new authMod.GoogleAuthProvider();
+          provider.setCustomParameters({ login_hint: ADMIN_EMAIL });
+          await authMod.signInWithPopup(auth, provider);
+        } catch (err) {
+          let msg = "No se pudo iniciar sesión con Google.";
+          if (err && err.code === "auth/unauthorized-domain") {
+            msg = `Dominio no autorizado en Firebase Auth. Añade "${window.location.hostname}" en Firebase Console → Authentication → Settings → Authorized domains.`;
+          } else if (err && err.code === "auth/popup-closed-by-user") {
+            msg = "Ventana de inicio de sesión cerrada.";
+          }
+          if (statusEl) {
+            statusEl.className = "fb-status show error";
+            statusEl.textContent = msg;
+          }
+        }
+      };
+
+      document.getElementById("adminEmailForm").onsubmit = async ev => {
+        ev.preventDefault();
+        const email = document.getElementById("adminEmailInput").value.trim();
+        const pass = document.getElementById("adminPassInput").value;
+        const statusEl = document.getElementById("adminAuthStatus");
+        try {
+          const { auth, authMod } = await getAuthClient();
+          await authMod.signInWithEmailAndPassword(auth, email, pass);
+        } catch {
+          if (statusEl) {
+            statusEl.className = "fb-status show error";
+            statusEl.textContent = "Correo o contraseña incorrectos.";
+          }
+        }
+      };
+    }
+
+    function renderAdminDashboard() {
+      const openCount = adminReports.filter(r => r.status === "open").length;
+      const revCount = adminReports.filter(r => r.status === "reviewing").length;
+      const resCount = adminReports.filter(r => r.status === "resolved").length;
+
+      const appMap = new Map();
+      [...APPS, ...DESKTOP_APPS].forEach(a => appMap.set(toAppSlug(a), a.title));
+      adminReports.forEach(r => {
+        if (r.appId && !appMap.has(r.appId)) appMap.set(r.appId, r.appTitle || r.appId);
+      });
+
+      const filtered = adminReports.filter(r => {
+        if (adminFilterApp !== "all" && r.appId !== adminFilterApp) return false;
+        if (adminFilterKind !== "all" && r.kind !== adminFilterKind) return false;
+        if (adminFilterStatus !== "all" && r.status !== adminFilterStatus) return false;
+        return true;
+      });
+
+      const listHtml = filtered.length
+        ? filtered.map(r => {
+            const kindLabel = r.kind === "bug" ? "🐞 Error" : "💡 Sugerencia";
+            const kindClass = r.kind === "bug" ? "report-badge-bug" : "report-badge-suggestion";
+            const statusClass = `report-badge-${r.status || "open"}`;
+            const statusLabel = STATUS_LABELS[r.status] || "Pendiente";
+            return `
+              <div class="report-card" data-report-id="${escapeHtml(r.id)}">
+                <div class="report-head">
+                  <div class="report-badges">
+                    <span class="card-cat">${escapeHtml(r.appTitle || r.appId)}</span>
+                    <span class="meta-pill ${kindClass}">${kindLabel}</span>
+                    <span class="meta-pill ${statusClass}">${statusLabel}</span>
+                  </div>
+                  <span class="report-date">${escapeHtml(formatReportDate(r.createdAt))}</span>
+                </div>
+                <div class="report-msg">${escapeHtml(r.message)}</div>
+                <div class="report-meta">
+                  Autor: <strong>${escapeHtml(r.author || "Anónimo")}</strong>
+                </div>
+                <div class="report-controls">
+                  <select class="fb-select" data-action="status">
+                    <option value="open" ${r.status === "open" ? "selected" : ""}>Pendiente</option>
+                    <option value="reviewing" ${r.status === "reviewing" ? "selected" : ""}>Revisando</option>
+                    <option value="resolved" ${r.status === "resolved" ? "selected" : ""}>Resuelto</option>
+                  </select>
+                  <input
+                    type="text"
+                    class="fb-input"
+                    data-action="note-input"
+                    maxlength="500"
+                    value="${escapeHtml(r.adminNote || "")}"
+                    placeholder="Nota privada..."
+                  />
+                  <button type="button" class="report-btn-sm" data-action="save-note">Guardar</button>
+                  <button type="button" class="report-btn-sm danger" data-action="delete">Eliminar</button>
+                </div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty" style="padding:36px 12px;">No hay reportes con los filtros actuales.</div>`;
+
+      adminModalBody.innerHTML = `
+        <div class="admin-bar">
+          <div class="admin-stats">
+            <span class="stat-pill">📬 Total: ${adminReports.length}</span>
+            <span class="meta-pill report-badge-open">Pendientes: ${openCount}</span>
+            <span class="meta-pill report-badge-reviewing">Revisando: ${revCount}</span>
+            <span class="meta-pill report-badge-resolved">Resueltos: ${resCount}</span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="report-btn-sm" id="adminRefreshBtn">🔄 Actualizar</button>
+            <button type="button" class="report-btn-sm danger" id="adminLogoutBtn">Salir</button>
+          </div>
+        </div>
+
+        <div class="admin-filters">
+          <select class="fb-select" id="adminFilterApp">
+            <option value="all">Todas las apps</option>
+            ${[...appMap.entries()].map(([slug, title]) => `
+              <option value="${escapeHtml(slug)}" ${adminFilterApp === slug ? "selected" : ""}>${escapeHtml(title)}</option>
+            `).join("")}
+          </select>
+          <select class="fb-select" id="adminFilterKind">
+            <option value="all" ${adminFilterKind === "all" ? "selected" : ""}>Todos los tipos</option>
+            <option value="bug" ${adminFilterKind === "bug" ? "selected" : ""}>🐞 Errores</option>
+            <option value="suggestion" ${adminFilterKind === "suggestion" ? "selected" : ""}>💡 Sugerencias</option>
+          </select>
+          <select class="fb-select" id="adminFilterStatus">
+            <option value="all" ${adminFilterStatus === "all" ? "selected" : ""}>Todos los estados</option>
+            <option value="open" ${adminFilterStatus === "open" ? "selected" : ""}>Pendiente</option>
+            <option value="reviewing" ${adminFilterStatus === "reviewing" ? "selected" : ""}>Revisando</option>
+            <option value="resolved" ${adminFilterStatus === "resolved" ? "selected" : ""}>Resuelto</option>
+          </select>
+        </div>
+
+        <div class="admin-list" id="adminReportsList">${listHtml}</div>
+      `;
+
+      document.getElementById("adminFilterApp").onchange = e => {
+        adminFilterApp = e.target.value;
+        renderAdminDashboard();
+      };
+      document.getElementById("adminFilterKind").onchange = e => {
+        adminFilterKind = e.target.value;
+        renderAdminDashboard();
+      };
+      document.getElementById("adminFilterStatus").onchange = e => {
+        adminFilterStatus = e.target.value;
+        renderAdminDashboard();
+      };
+      document.getElementById("adminRefreshBtn").onclick = loadAdminReports;
+      document.getElementById("adminLogoutBtn").onclick = async () => {
+        const { auth, authMod } = await getAuthClient();
+        await authMod.signOut(auth);
+      };
+
+      const listEl = document.getElementById("adminReportsList");
+      listEl.onchange = async e => {
+        const sel = e.target.closest('select[data-action="status"]');
+        if (!sel) return;
+        const card = sel.closest(".report-card");
+        const id = card.dataset.reportId;
+        const newStatus = sel.value;
+        try {
+          const { db, fs } = await getFirestoreClient();
+          await fs.updateDoc(fs.doc(db, "reports", id), {
+            status: newStatus,
+            updatedAt: fs.serverTimestamp()
+          });
+          const item = adminReports.find(r => r.id === id);
+          if (item) item.status = newStatus;
+          renderAdminDashboard();
+        } catch (err) {
+          console.error(err);
+          alert("Error actualizando el estado.");
+        }
+      };
+
+      listEl.onclick = async e => {
+        const btn = e.target.closest("button[data-action]");
+        if (!btn) return;
+        const card = btn.closest(".report-card");
+        const id = card.dataset.reportId;
+        const action = btn.dataset.action;
+
+        if (action === "save-note") {
+          const input = card.querySelector('input[data-action="note-input"]');
+          const note = input ? input.value.trim().slice(0, 500) : "";
+          btn.disabled = true;
+          btn.textContent = "Guardando...";
+          try {
+            const { db, fs } = await getFirestoreClient();
+            await fs.updateDoc(fs.doc(db, "reports", id), {
+              adminNote: note,
+              updatedAt: fs.serverTimestamp()
+            });
+            const item = adminReports.find(r => r.id === id);
+            if (item) item.adminNote = note;
+            btn.textContent = "Guardado ✓";
+            setTimeout(() => { btn.disabled = false; btn.textContent = "Guardar"; }, 1200);
+          } catch (err) {
+            console.error(err);
+            btn.disabled = false;
+            btn.textContent = "Error";
+          }
+        } else if (action === "delete") {
+          if (!confirm("¿Eliminar este reporte permanentemente?")) return;
+          try {
+            const { db, fs } = await getFirestoreClient();
+            await fs.deleteDoc(fs.doc(db, "reports", id));
+            adminReports = adminReports.filter(r => r.id !== id);
+            renderAdminDashboard();
+          } catch (err) {
+            console.error(err);
+            alert("No se pudo eliminar el reporte.");
+          }
+        }
+      };
+    }
+
+    async function loadAdminReports() {
+      adminModalBody.innerHTML = `<div class="empty" style="padding:36px 12px;">Cargando reportes...</div>`;
+      try {
+        const { db, fs } = await getFirestoreClient();
+        const q = fs.query(fs.collection(db, "reports"), fs.orderBy("createdAt", "desc"));
+        const snap = await fs.getDocs(q);
+        adminReports = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderAdminDashboard();
+      } catch (err) {
+        console.error("Error leyendo reportes:", err);
+        adminModalBody.innerHTML = `<div class="empty" style="padding:36px 12px;">No se pudieron cargar los reportes (${escapeHtml(err && err.code ? err.code : "error")}).</div>`;
+      }
+    }
+
+    async function openAdminModal() {
+      adminModal.classList.add("open");
+      adminModal.setAttribute("aria-hidden", "false");
+      document.body.style.overflow = "hidden";
+      adminModalBody.innerHTML = `<div class="empty" style="padding:36px 12px;">Comprobando sesión...</div>`;
+
+      try {
+        const { auth, authMod } = await getAuthClient();
+        if (!adminAuthListenerReady) {
+          adminAuthListenerReady = true;
+          authMod.onAuthStateChanged(auth, async user => {
+            if (!adminModal.classList.contains("open")) return;
+            if (!user) {
+              renderAdminLogin();
+              return;
+            }
+            if (!isVerifiedAdmin(user)) {
+              await authMod.signOut(auth);
+              renderAdminLogin(`Acceso restringido: la cuenta "${user.email || ""}" no es administradora.`);
+              return;
+            }
+            loadAdminReports();
+          });
+        } else {
+          const user = auth.currentUser;
+          if (!user) {
+            renderAdminLogin();
+          } else if (!isVerifiedAdmin(user)) {
+            await authMod.signOut(auth);
+            renderAdminLogin("Acceso restringido: solo la cuenta administradora puede ver los reportes.");
+          } else {
+            loadAdminReports();
+          }
+        }
+      } catch (err) {
+        console.error(err);
+        renderAdminLogin("Error cargando Firebase Auth. Revisa tu conexión.");
+      }
+    }
+
+    function closeAdminModal() {
+      adminModal.classList.remove("open");
+      adminModal.setAttribute("aria-hidden", "true");
+      document.body.style.overflow = "";
+    }
+
+    openAdminReportsBtn.addEventListener("click", openAdminModal);
+    adminModalClose.addEventListener("click", closeAdminModal);
+    adminModal.addEventListener("click", e => {
+      if (e.target === adminModal) closeAdminModal();
+    });
+
     document.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        if (feedbackModal.classList.contains("open")) { closeFeedbackModal(); return; }
+        if (adminModal.classList.contains("open")) { closeAdminModal(); return; }
+        if (detailsModal.classList.contains("open")) { closeDetailsModal(); return; }
+      }
       if (!detailsModal.classList.contains("open")) return;
-      if (e.key === "Escape") closeDetailsModal();
       if (e.key === "ArrowRight" && currentGallery.length > 1) {
         currentSlide = (currentSlide + 1) % currentGallery.length;
         renderGallerySlide();
