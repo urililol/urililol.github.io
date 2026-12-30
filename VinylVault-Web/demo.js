@@ -13,7 +13,7 @@ function buildDemoDatabase() {
     {
       id: 1, title: 'The Dark Side of the Moon', artist: 'Pink Floyd', year: 1973, release_date: '1973-03-01',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 43, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 34.90, current_price: 48.50, desired_price: 0, purchase_date: daysAgoYmd(140),
+      is_sealed: 0, purchase_price: 34.90, current_price: 48.50, desired_price: 0, purchase_date: daysAgoYmd(140), receive_date: daysAgoYmd(137),
       seller: 'Discos Paradiso', label: 'Harvest / EMI', catalog_number: 'SHVL 804',
       custom_details: '50th Anniversary 180g Remaster · Gatefold + Posters',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/0b/5b/66/0b5b6697-9d7e-86aa-1971-7a370d6b1d34/859744553750_cover.jpg/600x600bb.jpg',
@@ -22,7 +22,7 @@ function buildDemoDatabase() {
     {
       id: 2, title: 'Rumours', artist: 'Fleetwood Mac', year: 1977, release_date: '1977-02-04',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 40, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 29.50, current_price: 42.00, desired_price: 0, purchase_date: daysAgoYmd(125),
+      is_sealed: 0, purchase_price: 29.50, current_price: 42.00, desired_price: 0, purchase_date: daysAgoYmd(125), receive_date: daysAgoYmd(123),
       seller: 'Fnac', label: 'Warner Bros.', catalog_number: 'BSK 3010',
       custom_details: 'Audiophile 180g Cut by Kevin Gray',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/4d/13/ba/4d13bac3-d3d5-7581-2c74-034219eadf2b/081227970949.jpg/600x600bb.jpg',
@@ -31,7 +31,7 @@ function buildDemoDatabase() {
     {
       id: 3, title: 'Random Access Memories', artist: 'Daft Punk', year: 2013, release_date: '2013-05-17',
       format: '2xLP', speed: '33 RPM', discs_count: 2, duration_minutes: 74, cond: 'M', status: 0,
-      is_sealed: 0, purchase_price: 44.00, current_price: 59.00, desired_price: 0, purchase_date: daysAgoYmd(110),
+      is_sealed: 0, purchase_price: 44.00, current_price: 59.00, desired_price: 0, purchase_date: daysAgoYmd(110), receive_date: daysAgoYmd(108),
       seller: 'Amazon', label: 'Columbia', catalog_number: '88883716861',
       custom_details: '180g 2xLP Gatefold · Masterizado por Bob Ludwig',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e8/43/5f/e8435ffa-b6b9-b171-40ab-4ff3959ab661/886443919266.jpg/600x600bb.jpg',
@@ -40,7 +40,7 @@ function buildDemoDatabase() {
     {
       id: 4, title: 'Abbey Road', artist: 'The Beatles', year: 1969, release_date: '1969-09-26',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 47, cond: 'VG+', status: 0,
-      is_sealed: 0, purchase_price: 32.00, current_price: 44.00, desired_price: 0, purchase_date: daysAgoYmd(98),
+      is_sealed: 0, purchase_price: 32.00, current_price: 44.00, desired_price: 0, purchase_date: daysAgoYmd(98), receive_date: daysAgoYmd(95),
       seller: 'Discos Revolver', label: 'Apple Records', catalog_number: 'PCS 7088',
       custom_details: '2019 Giles Martin Stereo Mix · 180g',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/48/53/43/485343e3-dd6a-0034-faec-f4b6403f8108/13UMGIM63890.rgb.jpg/600x600bb.jpg',
@@ -49,7 +49,7 @@ function buildDemoDatabase() {
     {
       id: 5, title: 'Thriller', artist: 'Michael Jackson', year: 1982, release_date: '1982-11-30',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 42, cond: 'VG+', status: 0,
-      is_sealed: 0, purchase_price: 28.00, current_price: 39.50, desired_price: 0, purchase_date: daysAgoYmd(85),
+      is_sealed: 0, purchase_price: 28.00, current_price: 39.50, desired_price: 0, purchase_date: daysAgoYmd(85), receive_date: daysAgoYmd(82),
       seller: 'Marilians', label: 'Epic', catalog_number: 'EPC 85930',
       custom_details: 'Edición Gatefold 180g',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/32/4f/fd/324ffda2-9e51-8f6a-0c2d-c6fd2b41ac55/074643811224.jpg/600x600bb.jpg',
@@ -58,7 +58,7 @@ function buildDemoDatabase() {
     {
       id: 6, title: 'Nevermind', artist: 'Nirvana', year: 1991, release_date: '1991-09-24',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 49, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 31.00, current_price: 41.00, desired_price: 0, purchase_date: daysAgoYmd(72),
+      is_sealed: 0, purchase_price: 31.00, current_price: 41.00, desired_price: 0, purchase_date: daysAgoYmd(72), receive_date: daysAgoYmd(70),
       seller: 'Discos Paradiso', label: 'DGC / Geffen', catalog_number: 'DGC-24425',
       custom_details: '30th Anniversary · Pallas Pressing 180g',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/19/7a/58/197a5870-618b-446f-a193-ca4a84502adc/190295781163.jpg/600x600bb.jpg',
@@ -67,7 +67,7 @@ function buildDemoDatabase() {
     {
       id: 7, title: 'AM', artist: 'Arctic Monkeys', year: 2013, release_date: '2013-09-09',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 42, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 26.90, current_price: 33.00, desired_price: 0, purchase_date: daysAgoYmd(60),
+      is_sealed: 0, purchase_price: 26.90, current_price: 33.00, desired_price: 0, purchase_date: daysAgoYmd(60), receive_date: daysAgoYmd(58),
       seller: 'Fnac', label: 'Domino', catalog_number: 'WIGLP317',
       custom_details: 'Heavyweight 180g + Insert',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/69/9c/b5/699cb5d6-115c-ff73-9d26-e57ea4350d72/887828031795.png/600x600bb.jpg',
@@ -76,7 +76,7 @@ function buildDemoDatabase() {
     {
       id: 8, title: 'OK Computer', artist: 'Radiohead', year: 1997, release_date: '1997-05-21',
       format: '2xLP', speed: '33 RPM', discs_count: 2, duration_minutes: 53, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 38.50, current_price: 49.00, desired_price: 0, purchase_date: daysAgoYmd(48),
+      is_sealed: 0, purchase_price: 38.50, current_price: 49.00, desired_price: 0, purchase_date: daysAgoYmd(48), receive_date: daysAgoYmd(45),
       seller: 'Discos Revolver', label: 'XL Recordings', catalog_number: 'XLLP781',
       custom_details: 'OKNOTOK 180g 2xLP',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/07/60/ba/0760ba0f-148c-b18f-d0ff-169ee96f3af5/634904078164.png/600x600bb.jpg',
@@ -85,7 +85,7 @@ function buildDemoDatabase() {
     {
       id: 9, title: 'Currents', artist: 'Tame Impala', year: 2015, release_date: '2015-07-17',
       format: '2xLP', speed: '33 RPM', discs_count: 2, duration_minutes: 51, cond: 'M', status: 0,
-      is_sealed: 1, purchase_price: 36.00, current_price: 47.00, desired_price: 0, purchase_date: daysAgoYmd(34),
+      is_sealed: 1, purchase_price: 36.00, current_price: 47.00, desired_price: 0, purchase_date: daysAgoYmd(34), receive_date: daysAgoYmd(31),
       seller: 'Marilians', label: 'Fiction / Interscope', catalog_number: '4730677',
       custom_details: '2xLP Gatefold · Edición Sellada',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/64/48/5c/64485cc9-968c-68cc-764e-9a7c71733def/00602567155454.rgb.jpg/600x600bb.jpg',
@@ -94,7 +94,7 @@ function buildDemoDatabase() {
     {
       id: 10, title: 'good kid, m.A.A.d city', artist: 'Kendrick Lamar', year: 2012, release_date: '2012-10-22',
       format: '2xLP', speed: '33 RPM', discs_count: 2, duration_minutes: 68, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 34.00, current_price: 45.00, desired_price: 0, purchase_date: daysAgoYmd(22),
+      is_sealed: 0, purchase_price: 34.00, current_price: 45.00, desired_price: 0, purchase_date: daysAgoYmd(22), receive_date: daysAgoYmd(20),
       seller: 'Amazon', label: 'Top Dawg / Aftermath', catalog_number: 'B0017534-01',
       custom_details: 'Deluxe 2xLP Translucent Vinyl',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/36/86/ec/3686ec99-dec4-0a01-8b74-2d8a9a0263a7/12UMGIM52988.rgb.jpg/600x600bb.jpg',
@@ -103,7 +103,7 @@ function buildDemoDatabase() {
     {
       id: 11, title: 'Kind of Blue', artist: 'Miles Davis', year: 1959, release_date: '1959-08-17',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 46, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 35.00, current_price: 54.00, desired_price: 0, purchase_date: daysAgoYmd(14),
+      is_sealed: 0, purchase_price: 35.00, current_price: 54.00, desired_price: 0, purchase_date: daysAgoYmd(14), receive_date: daysAgoYmd(11),
       seller: 'Discos Paradiso', label: 'Columbia / Legacy', catalog_number: 'CS 8163',
       custom_details: 'All-Analog Mono Reissue · QRP 180g',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music/7f/9f/d6/mzi.vtnaewef.jpg/600x600bb.jpg',
@@ -112,7 +112,7 @@ function buildDemoDatabase() {
     {
       id: 12, title: 'A Night at the Opera', artist: 'Queen', year: 1975, release_date: '1975-11-21',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 43, cond: 'M', status: 1,
-      is_sealed: 1, purchase_price: 31.50, current_price: 36.00, desired_price: 0, purchase_date: daysAgoYmd(3),
+      is_sealed: 1, purchase_price: 31.50, current_price: 36.00, desired_price: 0, purchase_date: daysAgoYmd(3), receive_date: '',
       seller: 'Tienda Oficial Queen', label: 'EMI / Virgin', catalog_number: 'EMTC 103',
       custom_details: 'Half-Speed Master 180g · En camino',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/dd/86/92/dd86925d-484d-8ee7-3985-ef3264214269/602527644264.jpg/600x600bb.jpg',
@@ -121,7 +121,7 @@ function buildDemoDatabase() {
     {
       id: 13, title: 'Blonde', artist: 'Frank Ocean', year: 2016, release_date: '2016-08-20',
       format: '2xLP', speed: '33 RPM', discs_count: 2, duration_minutes: 60, cond: 'M', status: 4,
-      is_sealed: 1, purchase_price: 0, current_price: 165.00, desired_price: 110.00, purchase_date: '',
+      is_sealed: 1, purchase_price: 0, current_price: 165.00, desired_price: 110.00, purchase_date: '', receive_date: '', wishlist_date: daysAgoYmd(90),
       seller: 'Blonded.co', label: 'Boys Don\'t Cry', catalog_number: 'BLOND-001',
       custom_details: 'Edición oficial Blonded Repress 2xLP',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a2/5b/fb/a25bfb51-6377-a2c4-debf-9f1bcfee1151/00602527815084.rgb.jpg/600x600bb.jpg',
@@ -130,7 +130,7 @@ function buildDemoDatabase() {
     {
       id: 14, title: 'The Rise and Fall of Ziggy Stardust', artist: 'David Bowie', year: 1972, release_date: '1972-06-16',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 38, cond: 'NM', status: 4,
-      is_sealed: 0, purchase_price: 0, current_price: 34.00, desired_price: 28.00, purchase_date: '',
+      is_sealed: 0, purchase_price: 0, current_price: 34.00, desired_price: 28.00, purchase_date: '', receive_date: '', wishlist_date: daysAgoYmd(45),
       seller: 'Discos Paradiso', label: 'Parlophone', catalog_number: 'DBZIGGY50',
       custom_details: '50th Anniversary Half-Speed Master',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/5f/fa/56/5ffa56c2-ea1f-7a17-6bad-192ff9b6476d/825646124206.jpg/600x600bb.jpg',
@@ -139,7 +139,7 @@ function buildDemoDatabase() {
     {
       id: 15, title: 'Back to Black', artist: 'Amy Winehouse', year: 2006, release_date: '2006-10-27',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 35, cond: 'NM', status: 4,
-      is_sealed: 0, purchase_price: 0, current_price: 29.00, desired_price: 24.00, purchase_date: '',
+      is_sealed: 0, purchase_price: 0, current_price: 29.00, desired_price: 24.00, purchase_date: '', receive_date: '', wishlist_date: daysAgoYmd(18),
       seller: 'Fnac', label: 'Island Records', catalog_number: '1713041',
       custom_details: 'Half-Speed Master Abbey Road',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/cf/3f/09/cf3f0994-980d-d8ed-088d-ae89af256b73/15UMGIM24224.rgb.jpg/600x600bb.jpg',
@@ -148,7 +148,7 @@ function buildDemoDatabase() {
     {
       id: 16, title: 'Wish You Were Here', artist: 'Pink Floyd', year: 1975, release_date: '1975-09-12',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 44, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 33.00, current_price: 46.00, desired_price: 0, purchase_date: daysAgoYmd(66),
+      is_sealed: 0, purchase_price: 33.00, current_price: 46.00, desired_price: 0, purchase_date: daysAgoYmd(66), receive_date: daysAgoYmd(63),
       seller: 'Discos Paradiso', label: 'Harvest / Pink Floyd Records', catalog_number: 'PFRLP9',
       custom_details: '180g Remaster · Bernie Grundman Cut',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/aa/e0/ab/aae0ab6a-d906-a189-81bf-70b56aa43f7a/886445635843.jpg/600x600bb.jpg',
@@ -157,7 +157,7 @@ function buildDemoDatabase() {
     {
       id: 17, title: 'Animals', artist: 'Pink Floyd', year: 1977, release_date: '1977-01-23',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 42, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 31.00, current_price: 41.50, desired_price: 0, purchase_date: daysAgoYmd(42),
+      is_sealed: 0, purchase_price: 31.00, current_price: 41.50, desired_price: 0, purchase_date: daysAgoYmd(42), receive_date: daysAgoYmd(39),
       seller: 'Discos Revolver', label: 'Pink Floyd Records', catalog_number: 'PFRLP10',
       custom_details: '2018 Remix 180g Gatefold',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/18/a8/b7/18a8b7ed-365d-ef37-d724-88ce764c3ee7/886445635911.jpg/600x600bb.jpg',
@@ -166,7 +166,7 @@ function buildDemoDatabase() {
     {
       id: 18, title: 'Discovery', artist: 'Daft Punk', year: 2001, release_date: '2001-03-12',
       format: '2xLP', speed: '33 RPM', discs_count: 2, duration_minutes: 61, cond: 'NM', status: 0,
-      is_sealed: 0, purchase_price: 35.00, current_price: 48.00, desired_price: 0, purchase_date: daysAgoYmd(54),
+      is_sealed: 0, purchase_price: 35.00, current_price: 48.00, desired_price: 0, purchase_date: daysAgoYmd(54), receive_date: daysAgoYmd(52),
       seller: 'Fnac', label: 'Virgin / Parlophone', catalog_number: '724384960612',
       custom_details: '2xLP Gatefold 180g Reissue',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/fd/4a/77/fd4a77db-0ebc-d043-41a2-f32fa1bb0fb4/dj.qrikkdwj.jpg/600x600bb.jpg',
@@ -175,7 +175,7 @@ function buildDemoDatabase() {
     {
       id: 19, title: 'Sgt. Pepper\'s Lonely Hearts Club Band', artist: 'The Beatles', year: 1967, release_date: '1967-05-26',
       format: '12" LP', speed: '33 RPM', discs_count: 1, duration_minutes: 40, cond: 'VG+', status: 0,
-      is_sealed: 0, purchase_price: 33.50, current_price: 45.00, desired_price: 0, purchase_date: daysAgoYmd(29),
+      is_sealed: 0, purchase_price: 33.50, current_price: 45.00, desired_price: 0, purchase_date: daysAgoYmd(29), receive_date: daysAgoYmd(26),
       seller: 'Marilians', label: 'Parlophone / Apple', catalog_number: 'PCS 7027',
       custom_details: '50th Anniversary Stereo Remix · 180g',
       cover_image: 'https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/6f/79/8d/6f798d84-7475-8525-fc91-f7b51b2b5a9b/00602567725428.rgb.jpg/600x600bb.jpg',
