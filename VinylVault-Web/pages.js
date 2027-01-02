@@ -2780,12 +2780,24 @@ function renderSettings(root) {
             <div style="font-size:11.5px;color:var(--muted);margin-top:2px">Configuración inicial aplicada automáticamente a la lista de deseos.</div>
           </div>
           <div>
-            <div style="font-size:10.5px;font-weight:700;color:var(--muted);margin-bottom:4px">FILTROS MOSTRADOS POR DEFECTO</div>
-            <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">Selecciona qué categorías de deseos se activan por defecto:</div>
+            <div style="font-size:10.5px;font-weight:700;color:var(--muted);margin-bottom:4px">FILTRO MOSTRADO POR DEFECTO</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">Selecciona qué filtros de Wishlist se activan por defecto:</div>
             <div class="pills" style="margin:0">
-              ${[[0,'Real','pill-blue'],[1,'Ficticio','pill-purple'],[2,'Disponible','pill-green'],[3,'No disponible','pill-amber']].map(([bit, lbl, cls]) => `
-                <button class="pill ${cls} ${(defWishMask & (1 << bit)) ? 'active' : ''}" data-def-wbit="${bit}">${lbl}</button>
-              `).join('')}
+              ${(() => {
+                const dm = defWishMask || 31;
+                const dCust = (dm & 128) !== 0, dAll = !dCust;
+                return `<button class="pill pill-cyan ${dAll ? 'active' : ''}" data-def-wall="31">Todos</button>
+                  <span class="pill-sep"></span>
+                  <button class="pill pill-blue ${dCust && (dm & 1) ? 'active' : ''}" data-def-wt="1">Reales</button>
+                  <button class="pill pill-purple ${dCust && (dm & 2) ? 'active' : ''}" data-def-wt="2">Ficticios</button>
+                  <span class="pill-sep"></span>
+                  <button class="pill pill-green ${dCust && (dm & 4) ? 'active' : ''}" data-def-wa="4">Disponibles</button>
+                  <button class="pill pill-amber ${dCust && (dm & 8) ? 'active' : ''}" data-def-wa="8">Fuera de España</button>
+                  <button class="pill pill-red ${dCust && (dm & 16) ? 'active' : ''}" data-def-wa="16">No disponibles</button>
+                  <span class="pill-sep"></span>
+                  <button class="pill pill-green ${dCust && (dm & 32) ? 'active' : ''}" data-def-walt="32">Otra versión</button>
+                  <button class="pill pill-purple ${dCust && (dm & 64) ? 'active' : ''}" data-def-walt="64">Otra versión + Bootleg</button>`;
+              })()}
             </div>
           </div>
           <div>
@@ -2995,10 +3007,11 @@ function renderSettings(root) {
     const parseCsvLine = (line) => line.match(/("([^"]|"")*"|[^,]*)/g).filter((_, idx) => idx % 2 === 0).map(s => s.replace(/^"|"$/g, '').replace(/""/g, '"'));
 
     document.getElementById('csv-cat-exp').onclick = () => {
+      const allV = (state.allVinyls && state.allVinyls.length) ? state.allVinyls : state.vinyls;
       const lines = ['title,artist,year,format,speed,cond,status,purchase_price,current_price,purchase_date,seller,label,catalog_number,duration_minutes,is_sealed,custom_details'];
-      state.vinyls.forEach(v => lines.push([qCsv(v.title), qCsv(v.artist), v.year || '', qCsv(v.format), qCsv(v.speed), qCsv(v.cond), v.status, v.purchase_price || 0, v.current_price || 0, qCsv(v.purchase_date), qCsv(v.seller), qCsv(v.label), qCsv(v.catalog_number), v.duration_minutes || 40, v.is_sealed ? 1 : 0, qCsv(v.custom_details)].join(',')));
+      allV.forEach(v => lines.push([qCsv(v.title), qCsv(v.artist), v.year || '', qCsv(v.format), qCsv(v.speed), qCsv(v.cond), v.status, v.purchase_price || 0, v.current_price || 0, qCsv(v.purchase_date), qCsv(v.seller), qCsv(v.label), qCsv(v.catalog_number), v.duration_minutes || 40, v.is_sealed ? 1 : 0, qCsv(v.custom_details)].join(',')));
       dlCsv(`vinyl_vault_catalogo_${todayYMD()}.csv`, lines);
-      addSessionLog(`Catálogo exportado a CSV (${state.vinyls.length} vinilos)`);
+      addSessionLog(`Catálogo exportado a CSV (${allV.length} vinilos)`);
       showToast('Catálogo CSV exportado');
       renderSettings(root);
     };
@@ -3054,9 +3067,12 @@ function renderSettings(root) {
       await loadAllData();
     };
 
-    // JSON Backup & Restore
+    // JSON Backup & Restore (incluye siempre vinilos ocultos)
     document.getElementById('btn-export-json').onclick = () => {
-      const snap = { exported_at: new Date().toISOString(), vinyls: state.vinyls, plays: state.plays, turntables: state.turntables, stylus_history: state.stylusHistory, price_history: state.priceHistory, storage_units: state.storageUnits, storage_shelves: state.storageShelves, storage_items: state.storageItems };
+      const allV = (state.allVinyls && state.allVinyls.length) ? state.allVinyls : state.vinyls;
+      const allP = (state.allPlays && state.allPlays.length) ? state.allPlays : state.plays;
+      const allS = (state.allStorageItems && state.allStorageItems.length) ? state.allStorageItems : state.storageItems;
+      const snap = { exported_at: new Date().toISOString(), vinyls: allV, plays: allP, turntables: state.turntables, stylus_history: state.stylusHistory, price_history: state.priceHistory, storage_units: state.storageUnits, storage_shelves: state.storageShelves, storage_items: allS };
       const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `vinyl_vault_backup_${todayYMD()}.json`; a.click();
       addSessionLog('Backup JSON integral descargado');
@@ -3079,7 +3095,8 @@ function renderSettings(root) {
     document.getElementById('csv-scope-coll').onclick = () => { state.csvPriceOnlyColl = true; renderSettings(root); };
     document.getElementById('csv-exp-prices').onclick = () => {
       const onlyColl = state.csvPriceOnlyColl;
-      const rows = state.vinyls.filter(v => onlyColl ? (v.status === 0 || v.status === 1) : true);
+      const allV = (state.allVinyls && state.allVinyls.length) ? state.allVinyls : state.vinyls;
+      const rows = allV.filter(v => onlyColl ? (v.status === 0 || v.status === 1) : true);
       const lines = ['id,title,artist,year,format,cond,sealed,pressing,purchase_price,current_price'];
       rows.forEach(v => lines.push([v.id, qCsv(v.title), qCsv(v.artist), v.year || '', qCsv(v.format), qCsv(v.cond), v.is_sealed ? 'Sellado' : 'Abierto', qCsv(v.custom_details), v.purchase_price || 0, v.current_price || 0].join(',')));
       dlCsv(onlyColl ? 'vinyl_vault_precios_coleccion.csv' : 'vinyl_vault_precios_todos.csv', lines);
@@ -3159,13 +3176,25 @@ function renderSettings(root) {
       state.cardBadge = e.target.value;
       saveSettingToSupabase('web_def_card_badge', e.target.value);
     };
-    root.querySelectorAll('[data-def-wbit]').forEach(b => b.onclick = () => {
-      let m = Number(localStorage.getItem('vv_def_wish_mask') || 0b1111);
-      m ^= (1 << Number(b.dataset.defWbit));
-      if ((m & 0xF) === 0) m = 0b1111;
-      localStorage.setItem('vv_def_wish_mask', String(m));
-      saveSettingToSupabase('def_wish_filter_mask', String(m));
-      renderSettings(root);
+    const saveDefW = (m) => { localStorage.setItem('vv_def_wish_mask', String(m)); saveSettingToSupabase('def_wish_filter_mask', String(m)); renderSettings(root); };
+    const getDefW = () => Number(localStorage.getItem('vv_def_wish_mask') || 31);
+    root.querySelectorAll('[data-def-wall]').forEach(b => b.onclick = () => saveDefW(31));
+    root.querySelectorAll('[data-def-wt]').forEach(b => b.onclick = () => {
+      const cur = getDefW(), bit = Number(b.dataset.defWt);
+      let base = (cur & 128) ? cur : 128; base ^= bit;
+      saveDefW((base & 127) ? base : 31);
+    });
+    root.querySelectorAll('[data-def-wa]').forEach(b => b.onclick = () => {
+      const cur = getDefW(), bit = Number(b.dataset.defWa);
+      let base = (cur & 128) ? cur : 128; base ^= bit;
+      saveDefW((base & 127) ? base : 31);
+    });
+    root.querySelectorAll('[data-def-walt]').forEach(b => b.onclick = () => {
+      const cur = getDefW(), bit = Number(b.dataset.defWalt);
+      let base = (cur & 128) ? cur : 128;
+      const on = (base & bit) !== 0;
+      base = (base & ~96) | (on ? 0 : bit);
+      saveDefW((base & 127) ? base : 31);
     });
     document.getElementById('def-wsort').onchange = (e) => {
       localStorage.setItem('vv_def_wish_sort', e.target.value);
@@ -3182,7 +3211,7 @@ function renderSettings(root) {
       state.sortBy = localStorage.getItem('vv_def_coll_sort') || 'title';
       state.sortInv = localStorage.getItem('vv_def_coll_inv') === '1';
       state.cardBadge = localStorage.getItem('vv_card_badge') || 'none';
-      state.wishFilterMask = Number(localStorage.getItem('vv_def_wish_mask') || 0b1111);
+      state.wishFilterMask = Number(localStorage.getItem('vv_def_wish_mask') || 31);
       state.wishSortBy = localStorage.getItem('vv_def_wish_sort') || 'priority';
       state.wishSortInv = localStorage.getItem('vv_def_wish_inv') === '1';
       addSessionLog('Filtros por defecto aplicados a Colección y Wishlist');
@@ -3190,7 +3219,7 @@ function renderSettings(root) {
     };
     document.getElementById('def-reset-fac').onclick = () => {
       const defMask = String((1 << 0) | (1 << 1));
-      const defWMask = String(0b1111);
+      const defWMask = String(31);
       localStorage.setItem('vv_def_coll_mask', defMask);
       localStorage.setItem('vv_def_coll_sort', 'title');
       localStorage.setItem('vv_def_coll_inv', '0');

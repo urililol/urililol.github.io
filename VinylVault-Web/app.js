@@ -95,7 +95,7 @@ let state = {
   sortBy: localStorage.getItem('vv_def_coll_sort') || 'title',
   sortInv: localStorage.getItem('vv_def_coll_inv') === '1',
   wishSearch: '',
-  wishFilterMask: Number(localStorage.getItem('vv_def_wish_mask') || 0b1111),
+  wishFilterMask: Number(localStorage.getItem('vv_def_wish_mask') || 31),
   wishSortBy: localStorage.getItem('vv_def_wish_sort') || 'priority',
   wishSortInv: localStorage.getItem('vv_def_wish_inv') === '1',
   listMode: localStorage.getItem('vv_def_list_mode') === '1',
@@ -1208,7 +1208,7 @@ function applySyncedSettingsAndDerived() {
   }
   if (state.settings.def_wish_filter_mask !== undefined) {
     localStorage.setItem('vv_def_wish_mask', state.settings.def_wish_filter_mask);
-    if (firstDefaultsSync) state.wishFilterMask = Number(state.settings.def_wish_filter_mask) || 0b1111;
+    if (firstDefaultsSync) state.wishFilterMask = Number(state.settings.def_wish_filter_mask) || 31;
   }
   if (state.settings.web_def_wish_sort !== undefined) {
     localStorage.setItem('vv_def_wish_sort', state.settings.web_def_wish_sort);
@@ -1792,7 +1792,7 @@ function renderInspectorPanel(v) {
       </div>
       <div class="spec-cell">
         <div class="spec-k">DISPONIBILIDAD</div>
-        <div class="spec-v" style="font-size:13px;color:${isFict ? '#c084fc' : (v.is_available === 0 ? 'var(--amber)' : 'var(--green)')}">${isFict ? 'No publicado' : (v.is_available === 0 ? 'Agotado / Reedición' : 'Disponible')}</div>
+        <div class="spec-v" style="font-size:13px;color:${isFict ? '#c084fc' : (v.is_available === 0 ? 'var(--red)' : (v.is_available === 2 ? '#f97316' : 'var(--green)'))}">${isFict ? (v.alt_version_avail === 1 ? 'Bootleg disponible' : (v.alt_version_avail === 2 ? 'Bootleg fuera de España' : 'No publicado')) : (v.is_available === 0 ? 'Agotado / Reedición' : (v.is_available === 2 ? 'No disp. en España' : 'Disponible'))}${!isFict && v.alt_version_avail ? ` · Otra vers.: ${v.alt_version_avail === 1 ? 'Disp.' : 'Fuera ES'}${v.alt_version_bootleg ? ' (Bootleg)' : ''}` : ''}</div>
       </div>
     </div>
   ` : `
@@ -1954,13 +1954,57 @@ function renderCollection(root, isWishlist) {
       });
     }
   } else {
-    list = list.filter(v => {
-      const isFict = Boolean(v.is_fictional);
-      const isAvail = v.is_available !== 0;
-      const okType = (isFict && (state.wishFilterMask & 2)) || (!isFict && (state.wishFilterMask & 1));
-      const okAvail = (isAvail && (state.wishFilterMask & 4)) || (!isAvail && (state.wishFilterMask & 8));
-      return okType && okAvail;
-    });
+    const normWMask = (m) => {
+      if (!m) return 31;
+      if (m & 128) return (m & 127) ? (m & 255) : 31;
+      if (m === 31) return 31;
+      let t = m & 3, av = m & 28, alt = m & 96, out = 0;
+      if (t && t !== 3) out |= t;
+      if (av && av !== 28) out |= av;
+      out |= alt;
+      return out ? (128 | out) : 31;
+    };
+    state.wishFilterMask = normWMask(state.wishFilterMask);
+    const wm = state.wishFilterMask;
+    if (wm & 128) {
+      const rawT = wm & 3, rawA = wm & 28, altBits = wm & 96;
+      const tBits = rawT || 3, aBits = rawA || 28;
+      list = list.filter(v => {
+        const isFict = Boolean(v.is_fictional);
+        if (isFict) {
+          if (!(tBits & 2)) return false;
+          const alt = Number(v.alt_version_avail || 0);
+          if (altBits & 64) {
+            if (alt <= 0) return false;
+            if (aBits === 28) return true;
+            const altBit = alt === 1 ? 4 : 8;
+            return (aBits & altBit) !== 0;
+          }
+          if (altBits & 32) return false;
+          if (rawT === 2) return true;
+          return aBits === 28;
+        }
+        if (!(tBits & 1)) return false;
+        const av = v.is_available === 0 ? 0 : (v.is_available === 2 ? 2 : 1);
+        const alt = Number(v.alt_version_avail || 0);
+        const boot = Boolean(v.alt_version_bootleg);
+        if (aBits === 28) {
+          if (altBits & 32) return alt > 0 && !boot;
+          if (altBits & 64) return alt > 0;
+          return true;
+        }
+        const vBit = av === 1 ? 4 : (av === 2 ? 8 : 16);
+        if (aBits & vBit) return true;
+        if (altBits !== 0 && alt > 0) {
+          const allowAlt = (altBits & 64) ? true : !boot;
+          if (allowAlt) {
+            const altBit = alt === 1 ? 4 : 8;
+            if (aBits & altBit) return true;
+          }
+        }
+        return false;
+      });
+    }
   }
   // Multi-select Tag filter works on BOTH Colección and Wishlist (OR within category, AND across categories)
   if (state.tagFilterSet.size > 0) {
@@ -2033,19 +2077,29 @@ function renderCollection(root, isWishlist) {
   const isAllColl = (state.collStatusMask & allCollMask) === allCollMask;
   const isNormColl = state.collStatusMask === normCollMask;
 
+  const wmCur = state.wishFilterMask || 31;
+  const wCustom = (wmCur & 128) !== 0;
+  const wIsAll = !wCustom;
+  const wAllCnt = isWishlist ? basePool.length : 0;
   const wRealCnt = isWishlist ? basePool.filter(v => !v.is_fictional).length : 0;
   const wFictCnt = isWishlist ? basePool.filter(v => Boolean(v.is_fictional)).length : 0;
-  const wAvailCnt = isWishlist ? basePool.filter(v => v.is_available !== 0).length : 0;
-  const wNoAvailCnt = isWishlist ? basePool.filter(v => v.is_available === 0).length : 0;
-  const isAllWish = (state.wishFilterMask & 15) === 15;
+  const wDispCnt = isWishlist ? basePool.filter(v => !v.is_fictional && (v.is_available === 1 || v.is_available === undefined || v.is_available === null)).length : 0;
+  const wFesCnt = isWishlist ? basePool.filter(v => !v.is_fictional && v.is_available === 2).length : 0;
+  const wNoDispCnt = isWishlist ? basePool.filter(v => !v.is_fictional && v.is_available === 0).length : 0;
 
   const statusPills = isWishlist ? `
     <div class="pills">
-      <button class="pill pill-cyan ${isAllWish ? 'active' : ''}" id="btn-w-all">Todos</button>
-      <button class="pill pill-blue ${(state.wishFilterMask & 1) ? 'active' : ''}" data-wbit="1">Real (${wRealCnt})</button>
-      <button class="pill pill-purple ${(state.wishFilterMask & 2) ? 'active' : ''}" data-wbit="2">Ficticio (${wFictCnt})</button>
-      <button class="pill pill-green ${(state.wishFilterMask & 4) ? 'active' : ''}" data-wbit="4">Disponible (${wAvailCnt})</button>
-      <button class="pill pill-amber ${(state.wishFilterMask & 8) ? 'active' : ''}" data-wbit="8">No disponible (${wNoAvailCnt})</button>
+      <button class="pill pill-cyan ${wIsAll ? 'active' : ''}" id="btn-w-all">Todos (${wAllCnt})</button>
+      <span class="pill-sep"></span>
+      <button class="pill pill-blue ${wCustom && (wmCur & 1) ? 'active' : ''}" data-wtbit="1">Reales (${wRealCnt})</button>
+      <button class="pill pill-purple ${wCustom && (wmCur & 2) ? 'active' : ''}" data-wtbit="2">Ficticios (${wFictCnt})</button>
+      <span class="pill-sep"></span>
+      <button class="pill pill-green ${wCustom && (wmCur & 4) ? 'active' : ''}" data-wabit="4">Disponibles (${wDispCnt})</button>
+      <button class="pill pill-amber ${wCustom && (wmCur & 8) ? 'active' : ''}" data-wabit="8">Fuera de España (${wFesCnt})</button>
+      <button class="pill pill-red ${wCustom && (wmCur & 16) ? 'active' : ''}" data-wabit="16">No disponibles (${wNoDispCnt})</button>
+      <span class="pill-sep"></span>
+      <button class="pill pill-green ${wCustom && (wmCur & 32) ? 'active' : ''}" data-waltbit="32">Otra versión</button>
+      <button class="pill pill-purple ${wCustom && (wmCur & 64) ? 'active' : ''}" data-waltbit="64">Otra versión + Bootleg</button>
     </div>` : `
     <div class="pills">
       <button class="pill ${isNormColl ? 'active' : ''}" id="btn-st-norm">Normal: Activos</button>
@@ -2094,9 +2148,17 @@ function renderCollection(root, isWishlist) {
       const isSel = v.id === state.selectedVinylId;
       const isFict = Boolean(v.is_fictional);
       const isAgotado = isWishlist && !isFict && v.is_available === 0;
+      const isNoEs = isWishlist && !isFict && v.is_available === 2;
+      const altAv = Number(v.alt_version_avail || 0);
+      const altBootCls = v.alt_version_bootleg ? ' bootleg' : '';
+      const agoCls = isAgotado ? (`v-badge-agotado${altAv === 1 ? ' alt-green' : (altAv === 2 ? ' alt-orange' : '')}${altAv ? altBootCls : ''}`) : '';
+      const noEsCls = isNoEs ? (`v-badge-no-es${altAv === 1 ? ' alt-green' : ''}${altAv === 1 ? altBootCls : ''}`) : '';
+      const isFictBoot = isWishlist && isFict && altAv > 0;
+      const fictBootCls = isFictBoot ? (`v-badge-fict-boot ${altAv === 1 ? 'alt-green' : 'alt-orange'}`) : '';
       const wDays = isWishlist ? daysInWishlist(v) : null;
+      const wAvSuf = isAgotado ? ' (Agotado)' : (isNoEs ? ' (No en España)' : '');
       const wSub = isWishlist
-        ? `${wDays !== null ? `Hace ${wDays} días (${v.wishlist_date})` : (v.wishlist_date || '')}${v.wishlist_date ? ' · ' : ''}${isFict ? 'Vinilo ficticio' : pr[0]}`
+        ? `${wDays !== null ? `Hace ${wDays} días (${v.wishlist_date})` : (v.wishlist_date || '')}${v.wishlist_date ? ' · ' : ''}${isFict ? (isFictBoot ? (altAv === 2 ? 'Ficticio · Bootleg Fuera ES' : 'Ficticio · Bootleg') : 'Vinilo ficticio') : (pr[0] + wAvSuf)}`
         : '';
       return `<div class="v-card ${isSel ? 'selected' : ''}" data-vid="${v.id}">
         <div class="v-cov">
@@ -2104,7 +2166,9 @@ function renderCollection(root, isWishlist) {
           ${isWishlist ? `
             ${!isFict ? `<div class="v-badge-prio" style="color:${pr[1]}">${pr[0]}</div>` : ''}
             ${isFict ? `<div class="v-badge-fict">Ficticio</div>` : `<div class="v-badge-tr">${fmtMoney(v.current_price || 0)}</div>`}
-            ${isAgotado ? `<div class="v-badge-agotado">Agotado</div>` : ''}
+            ${isFictBoot ? `<div class="${fictBootCls}">${altAv === 2 ? 'Bootleg (Fuera ES)' : 'Bootleg'}</div>` : ''}
+            ${isAgotado ? `<div class="${agoCls}">Agotado</div>` : ''}
+            ${isNoEs ? `<div class="${noEsCls}">No en España</div>` : ''}
           ` : `
             ${tl ? `<div class="v-badge-tl">${esc(tl)}</div>` : ''}
             <div class="v-badge ${playing ? 'live' : ''}">
@@ -2273,7 +2337,7 @@ function renderCollection(root, isWishlist) {
   document.getElementById('btn-reset-flt').onclick = () => {
     state.search = ''; state.wishSearch = '';
     state.collStatusMask = normCollMask;
-    state.wishFilterMask = 0b1111;
+    state.wishFilterMask = 31;
     state.formatMask = 0b11111; state.unplayedFilter = 0; state.tagFilterSet.clear();
     state.missingInfoFilter = false; state.sortBy = 'title'; state.sortInv = false;
     state.wishSortBy = 'priority'; state.wishSortInv = false; state.openPopover = null;
@@ -2286,7 +2350,7 @@ function renderCollection(root, isWishlist) {
   const fictBtn = document.getElementById('btn-add-fict');
   if (fictBtn) fictBtn.onclick = () => openVinylModal({ status: 4, is_fictional: 1, is_available: 1, wishlist_priority: 2 }, 4, true);
   const wAllBtn = document.getElementById('btn-w-all');
-  if (wAllBtn) wAllBtn.onclick = () => { state.wishFilterMask = 15; renderCollection(root, isWishlist); };
+  if (wAllBtn) wAllBtn.onclick = () => { state.wishFilterMask = 31; renderCollection(root, isWishlist); };
   const stNormBtn = document.getElementById('btn-st-norm');
   if (stNormBtn) stNormBtn.onclick = () => { state.collStatusMask = normCollMask; renderCollection(root, isWishlist); };
   const stAllBtn = document.getElementById('btn-st-all');
@@ -2372,12 +2436,31 @@ function renderCollection(root, isWishlist) {
       renderCollection(root, isWishlist);
     };
   });
-  root.querySelectorAll('.pill[data-wbit]').forEach(p => {
+  root.querySelectorAll('.pill[data-wtbit]').forEach(p => {
     p.onclick = () => {
-      const bit = Number(p.dataset.wbit);
-      state.wishFilterMask ^= bit;
-      if ((state.wishFilterMask & 3) === 0) state.wishFilterMask |= 3;
-      if ((state.wishFilterMask & 12) === 0) state.wishFilterMask |= 12;
+      const bit = Number(p.dataset.wtbit);
+      let base = (state.wishFilterMask & 128) ? state.wishFilterMask : 128;
+      base ^= bit;
+      state.wishFilterMask = (base & 127) ? base : 31;
+      renderCollection(root, isWishlist);
+    };
+  });
+  root.querySelectorAll('.pill[data-wabit]').forEach(p => {
+    p.onclick = () => {
+      const bit = Number(p.dataset.wabit);
+      let base = (state.wishFilterMask & 128) ? state.wishFilterMask : 128;
+      base ^= bit;
+      state.wishFilterMask = (base & 127) ? base : 31;
+      renderCollection(root, isWishlist);
+    };
+  });
+  root.querySelectorAll('.pill[data-waltbit]').forEach(p => {
+    p.onclick = () => {
+      const bit = Number(p.dataset.waltbit);
+      let base = (state.wishFilterMask & 128) ? state.wishFilterMask : 128;
+      const on = (base & bit) !== 0;
+      base = (base & ~96) | (on ? 0 : bit);
+      state.wishFilterMask = (base & 127) ? base : 31;
       renderCollection(root, isWishlist);
     };
   });
@@ -2670,7 +2753,9 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
     wishlist_date: v?.wishlist_date || todayYMD(),
     wishlist_priority: v?.wishlist_priority || 2,
     is_fictional: v?.is_fictional ? 1 : 0,
-    is_available: v?.is_available === 0 ? 0 : 1
+    is_available: (v?.is_available === 0 || v?.is_available === 2) ? v.is_available : 1,
+    alt_version_avail: (v?.alt_version_avail === 1 || v?.alt_version_avail === 2) ? v.alt_version_avail : 0,
+    alt_version_bootleg: v?.alt_version_bootleg ? 1 : 0
   };
   let pendingCoverFile = null;
 
@@ -2776,18 +2861,39 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
             </div>
           </div>
           <div class="field"><label>Disponibilidad en el mercado:</label>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-              <button type="button" class="btn btn-sm ${d.is_available ? 'btn-green' : ''}" data-wavail="1">Disponible</button>
-              <button type="button" class="btn btn-sm ${!d.is_available ? 'btn-danger' : ''}" data-wavail="0">Agotado (esperando)</button>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+              <button type="button" class="btn btn-sm ${d.is_available === 1 ? 'btn-green' : ''}" data-wavail="1" style="justify-content:center">Disponible</button>
+              <button type="button" class="btn btn-sm" data-wavail="2" style="justify-content:center;${d.is_available === 2 ? 'background:#ea580c;color:#fff;border-color:#ea580c' : ''}">No en España</button>
+              <button type="button" class="btn btn-sm ${d.is_available === 0 ? 'btn-danger' : ''}" data-wavail="0" style="justify-content:center">Agotado</button>
             </div>
+          </div>
+          <div class="field"><label>Otras versiones en el mercado:</label>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+              <button type="button" class="btn btn-sm ${d.alt_version_avail === 1 ? 'btn-green' : ''}" data-walt="1" style="justify-content:center">Disponible</button>
+              <button type="button" class="btn btn-sm" data-walt="2" style="justify-content:center;${d.alt_version_avail === 2 ? 'background:#ea580c;color:#fff;border-color:#ea580c' : ''}">Fuera de España</button>
+              <button type="button" class="btn btn-sm ${d.alt_version_avail === 0 ? 'btn-primary' : ''}" data-walt="0" style="justify-content:center">Sin otras</button>
+            </div>
+            ${d.alt_version_avail > 0 ? `
+              <label class="check-row" style="margin-top:8px;font-size:12px">
+                <input type="checkbox" id="fv-alt-boot" ${d.alt_version_bootleg ? 'checked' : ''} />
+                <span>La otra versión es <strong>Bootleg</strong> (rayas hacia abajo \\)</span>
+              </label>
+            ` : ''}
           </div>
         ` : `
           <div class="field"><label>Fecha entrada Wishlist (YYYY-MM-DD)</label>
             <div style="display:flex;gap:6px"><input name="wishlist_date" type="date" value="${esc(d.wishlist_date)}" /><button type="button" class="btn btn-xs" id="fv-w-hoy" style="color:var(--accent)">Hoy</button></div>
           </div>
-          <div style="padding:12px;border-radius:10px;border:1px solid #a855f7;background:rgba(168,85,247,.1);font-size:12px;line-height:1.5;color:var(--text-sec)">
+          <div style="padding:12px;border-radius:10px;border:1px solid #a855f7;background:rgba(168,85,247,.1);font-size:12px;line-height:1.5;color:var(--text-sec);margin-bottom:10px">
             <strong style="color:#c084fc">Categoría: Vinilo Ficticio</strong><br>
-            Álbum que no existe en formato físico oficial. No requiere precio, año, salida ni disponibilidad. Se mantiene en la Wishlist con su fecha de alta.
+            Álbum sin edición oficial en vinilo. Puedes marcar abajo si existe una edición <strong>Bootleg</strong> en el mercado.
+          </div>
+          <div class="field"><label>¿Existe edición Bootleg en el mercado?:</label>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+              <button type="button" class="btn btn-sm ${d.alt_version_avail === 1 ? 'btn-green' : ''}" data-walt="1" style="justify-content:center">Disponible</button>
+              <button type="button" class="btn btn-sm" data-walt="2" style="justify-content:center;${d.alt_version_avail === 2 ? 'background:#ea580c;color:#fff;border-color:#ea580c' : ''}">Fuera de España</button>
+              <button type="button" class="btn btn-sm ${d.alt_version_avail === 0 ? 'btn-purple' : ''}" data-walt="0" style="justify-content:center">Sin bootleg</button>
+            </div>
           </div>
         `}`;
     }
@@ -2899,6 +3005,9 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
     root.querySelectorAll('[data-wfict]').forEach(b => b.onclick = () => { syncFromDom(); d.is_fictional = Number(b.dataset.wfict); renderForm(); });
     root.querySelectorAll('[data-wprio]').forEach(b => b.onclick = () => { syncFromDom(); d.wishlist_priority = Number(b.dataset.wprio); renderForm(); });
     root.querySelectorAll('[data-wavail]').forEach(b => b.onclick = () => { syncFromDom(); d.is_available = Number(b.dataset.wavail); renderForm(); });
+    root.querySelectorAll('[data-walt]').forEach(b => b.onclick = () => { syncFromDom(); d.alt_version_avail = Number(b.dataset.walt); if (d.alt_version_avail === 0) d.alt_version_bootleg = 0; renderForm(); });
+    const cbBoot = document.getElementById('fv-alt-boot');
+    if (cbBoot) cbBoot.onchange = () => { d.alt_version_bootleg = cbBoot.checked ? 1 : 0; };
     root.querySelectorAll('[data-fv-tag]').forEach(b => b.onclick = () => {
       const id = Number(b.dataset.fvTag);
       if (linkedTagIds.has(id)) linkedTagIds.delete(id); else linkedTagIds.add(id);
@@ -2977,6 +3086,8 @@ function openVinylModal(v, defaultStatus = 0, forceCreate = false) {
         wishlist_priority: d.wishlist_priority,
         is_fictional: d.status === 4 ? d.is_fictional : 0,
         is_available: d.status === 4 ? d.is_available : 1,
+        alt_version_avail: d.status === 4 ? d.alt_version_avail : 0,
+        alt_version_bootleg: d.status === 4 && d.alt_version_avail > 0 ? (d.is_fictional ? 1 : d.alt_version_bootleg) : 0,
         custom_details: isFict ? '' : d.custom_details.trim(),
         notes: d.notes.trim(),
         cover_image: coverPath
