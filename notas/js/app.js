@@ -1493,6 +1493,91 @@
   // VIEW 2: Finals Calculator & What-If Simulator (with Custom Colors!)
   // =========================================================================
 
+  function renderSimBannerHtml() {
+    if (!hasActiveSimulation()) return '';
+    var stateWithLast = clone(state);
+    stateWithLast.settings.includeLastQuarterInGPA = true;
+    var realAll = Engine.evaluateAll(stateWithLast);
+    var simAll = Engine.evaluateAll(stateWithLast, simOverrides);
+    var lastRealQ = realAll.quarters[realAll.quarters.length - 1];
+    var lastSimQ = simAll.quarters[simAll.quarters.length - 1];
+    var gpaDelta = simAll.globalGPA - realAll.globalGPA;
+
+    return (
+      '<div class="sim-banner">' +
+        '<div>' +
+          '<div style="font-weight:700;color:var(--accent);font-size:0.88rem;margin-bottom:5px;">🧪 Simulador activo (notas reales sin modificar)</div>' +
+          '<div class="sim-impact-metrics">' +
+            (lastSimQ ? '<div class="sim-metric"><span>Media ' + esc(lastSimQ.quarter.name) + '</span><strong>' + fmt(lastRealQ.gpa, 2) + ' → <span style="color:var(--accent);">' + fmt(lastSimQ.gpa, 2) + '</span></strong></div>' : '') +
+            '<div class="sim-metric"><span>Media Global</span><strong>' + fmt(realAll.globalGPA, 3) + ' → <span style="color:var(--accent);">' + fmt(simAll.globalGPA, 3) + '</span> <small style="font-size:0.74rem;color:' + (gpaDelta >= 0 ? 'var(--success)' : 'var(--danger)') + ';">(' + (gpaDelta >= 0 ? '+' : '') + fmt(gpaDelta, 3) + ')</small></strong></div>' +
+            '<div class="sim-metric"><span>Créditos Apr.</span><strong>' + realAll.totalApprovedCredits.toFixed(1) + ' → <span style="color:var(--success);">' + simAll.totalApprovedCredits.toFixed(1) + '</span></strong></div>' +
+            '<div class="sim-metric"><span>Comp. F2</span><strong>' + simAll.phase2CompUsed + ' / ' + simAll.phase2CompMax + '</strong></div>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<button class="btn btn-sm btn-secondary" id="btn-sim-reset">Resetear</button>' +
+          (offlineReadOnly ? '' : '<button class="btn btn-sm btn-primary" id="btn-sim-apply">Guardar como reales</button>') +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function computeFinalsCardData(srItem, subSim, passG, compG) {
+    var sub = srItem.subject;
+    var resolved = resolveSubjectTarget(srItem);
+    var otherSim = Object.assign({}, draftGrades[sub.id] || {});
+    Object.keys(subSim || {}).forEach(function (nid) {
+      otherSim[nid] = subSim[nid];
+    });
+    resolved.leafIds.forEach(function (tid) {
+      delete otherSim[tid];
+    });
+    return {
+      resolved: resolved,
+      reqPass: Engine.solveRequiredScore(sub, resolved.leafIds, passG, otherSim),
+      reqComp: Engine.solveRequiredScore(sub, resolved.leafIds, compG, otherSim),
+      reqCustom: showCustomTarget ? Engine.solveRequiredScore(sub, resolved.leafIds, customTargetGrade, otherSim) : null
+    };
+  }
+
+  function renderFinalsSummaryRowCells(srItem, calc, fc) {
+    var sub = srItem.subject;
+    return (
+      '<td>' +
+        '<button class="subject-link-btn" data-jump-subject="' + esc(sub.id) + '" data-jump-q="' + esc(srItem.quarterId) + '">' +
+          renderDiffDot(sub.difficultyColor, null) +
+          '<span>' + esc(sub.name) + '</span>' +
+          '<span class="badge badge-neutral" style="font-size:0.67rem;">' + esc(srItem.quarterName) + '</span>' +
+        '</button>' +
+      '</td>' +
+      '<td class="num global-grade-cell ' + (srItem.eval.isDefinitive ? 'is-definitive' : 'is-provisional') + '">' + fmt(srItem.grade, 2) + '</td>' +
+      '<td style="font-size:0.79rem;color:var(--text-secondary);">' + esc(calc.resolved.label) + '</td>' +
+      '<td>' + formatReqPill(calc.reqPass, 'pass', false, fc, sub) + '</td>' +
+      '<td>' + formatReqPill(calc.reqComp, 'comp', calc.reqPass.status === 'achieved', fc, sub) + '</td>' +
+      (showCustomTarget ? '<td>' + formatReqPill(calc.reqCustom, 'custom', false, fc, sub) + '</td>' : '') +
+      '<td>' + renderSubjectRoundingSelect(sub) + '</td>' +
+      '<td class="num" style="color:var(--text-muted);">' + fmt(srItem.maxPossible, 2) + '</td>'
+    );
+  }
+
+  function renderFinalsCardGradeInner(srItem, simSr, subSim, passG, compG) {
+    var displayGrade = simSr.grade;
+    var gradeCls = displayGrade >= passG ? 'pass' : (displayGrade >= compG ? 'comp' : (srItem.eval.hasPending ? 'warn' : 'fail'));
+    var hasSubSim = Object.keys(subSim || {}).length > 0;
+    return (
+      '<span class="subject-grade-val ' + gradeCls + ' ' + ((!hasSubSim && srItem.eval.isDefinitive) ? 'is-definitive' : 'is-provisional') + '">' + fmt(displayGrade, 2) + '</span>' +
+      (hasSubSim ? '<span class="subject-grade-sub" style="color:var(--accent);">simulada</span>' : '<span class="subject-grade-sub">/ 10</span>')
+    );
+  }
+
+  function renderFinalsCardTargetsInner(sub, calc, fc, passG, compG) {
+    return (
+      renderTargetBox('Compensar (' + compG.toFixed(1) + ')', calc.reqComp, 'comp', calc.reqPass.status === 'achieved', fc, sub) +
+      renderTargetBox('Aprobar (' + passG.toFixed(1) + ')', calc.reqPass, 'pass', false, fc, sub) +
+      (showCustomTarget ? renderTargetBox('Objetivo (' + customTargetGrade.toFixed(1) + ')', calc.reqCustom, 'custom', false, fc, sub) : '')
+    );
+  }
+
   function renderFinalsView(realEval) {
     var s = state.settings;
     var fc = getFinalsColors();
@@ -1533,33 +1618,7 @@
       filterOpts += '<option value="' + esc(val) + '" ' + (finalsFilter === val ? 'selected' : '') + '>Solo ' + esc(q.name) + '</option>';
     }
 
-    var simBannerHtml = '';
-    if (isSim) {
-      var stateWithLast = clone(state);
-      stateWithLast.settings.includeLastQuarterInGPA = true;
-      var realAll = Engine.evaluateAll(stateWithLast);
-      var simAll = Engine.evaluateAll(stateWithLast, simOverrides);
-      var lastRealQ = realAll.quarters[realAll.quarters.length - 1];
-      var lastSimQ = simAll.quarters[simAll.quarters.length - 1];
-      var gpaDelta = simAll.globalGPA - realAll.globalGPA;
-
-      simBannerHtml =
-        '<div class="sim-banner">' +
-          '<div>' +
-            '<div style="font-weight:700;color:var(--accent);font-size:0.88rem;margin-bottom:5px;">🧪 Simulador activo (notas reales sin modificar)</div>' +
-            '<div class="sim-impact-metrics">' +
-              (lastSimQ ? '<div class="sim-metric"><span>Media ' + esc(lastSimQ.quarter.name) + '</span><strong>' + fmt(lastRealQ.gpa, 2) + ' → <span style="color:var(--accent);">' + fmt(lastSimQ.gpa, 2) + '</span></strong></div>' : '') +
-              '<div class="sim-metric"><span>Media Global</span><strong>' + fmt(realAll.globalGPA, 3) + ' → <span style="color:var(--accent);">' + fmt(simAll.globalGPA, 3) + '</span> <small style="font-size:0.74rem;color:' + (gpaDelta >= 0 ? 'var(--success)' : 'var(--danger)') + ';">(' + (gpaDelta >= 0 ? '+' : '') + fmt(gpaDelta, 3) + ')</small></strong></div>' +
-              '<div class="sim-metric"><span>Créditos Apr.</span><strong>' + realAll.totalApprovedCredits.toFixed(1) + ' → <span style="color:var(--success);">' + simAll.totalApprovedCredits.toFixed(1) + '</span></strong></div>' +
-              '<div class="sim-metric"><span>Comp. F2</span><strong>' + simAll.phase2CompUsed + ' / ' + simAll.phase2CompMax + '</strong></div>' +
-            '</div>' +
-          '</div>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-            '<button class="btn btn-sm btn-secondary" id="btn-sim-reset">Resetear</button>' +
-            (offlineReadOnly ? '' : '<button class="btn btn-sm btn-primary" id="btn-sim-apply">Guardar como reales</button>') +
-          '</div>' +
-        '</div>';
-    }
+    var simBannerHtml = '<div id="sim-banner-host">' + renderSimBannerHtml() + '</div>';
 
     var summaryRows = '';
     var cardsHtml = '';
@@ -1572,38 +1631,10 @@
       var leaves = srItem.eval.leaves;
       var pendingLeaves = srItem.eval.pendingLeaves;
 
-      var resolved = resolveSubjectTarget(srItem);
-      var otherSim = Object.assign({}, draftGrades[sub.id] || {});
-      Object.keys(subSim).forEach(function (nid) {
-        otherSim[nid] = subSim[nid];
-      });
-      resolved.leafIds.forEach(function (tid) {
-        delete otherSim[tid];
-      });
+      var calc = computeFinalsCardData(srItem, subSim, passG, compG);
+      summaryRows += '<tr data-finals-summary-row="' + esc(sub.id) + '">' + renderFinalsSummaryRowCells(srItem, calc, fc) + '</tr>';
 
-      var reqPass = Engine.solveRequiredScore(sub, resolved.leafIds, passG, otherSim);
-      var reqComp = Engine.solveRequiredScore(sub, resolved.leafIds, compG, otherSim);
-      var reqCustom = showCustomTarget ? Engine.solveRequiredScore(sub, resolved.leafIds, customTargetGrade, otherSim) : null;
-
-      summaryRows +=
-        '<tr>' +
-          '<td>' +
-            '<button class="subject-link-btn" data-jump-subject="' + esc(sub.id) + '" data-jump-q="' + esc(srItem.quarterId) + '">' +
-              renderDiffDot(sub.difficultyColor, null) +
-              '<span>' + esc(sub.name) + '</span>' +
-              '<span class="badge badge-neutral" style="font-size:0.67rem;">' + esc(srItem.quarterName) + '</span>' +
-            '</button>' +
-          '</td>' +
-          '<td class="num global-grade-cell ' + (srItem.eval.isDefinitive ? 'is-definitive' : 'is-provisional') + '">' + fmt(srItem.grade, 2) + '</td>' +
-          '<td style="font-size:0.79rem;color:var(--text-secondary);">' + esc(resolved.label) + '</td>' +
-          '<td>' + formatReqPill(reqPass, 'pass', false, fc, sub) + '</td>' +
-          '<td>' + formatReqPill(reqComp, 'comp', reqPass.status === 'achieved', fc, sub) + '</td>' +
-          (showCustomTarget ? '<td>' + formatReqPill(reqCustom, 'custom', false, fc, sub) + '</td>' : '') +
-          '<td>' + renderSubjectRoundingSelect(sub) + '</td>' +
-          '<td class="num" style="color:var(--text-muted);">' + fmt(srItem.maxPossible, 2) + '</td>' +
-        '</tr>';
-
-      var targetOptsHtml = buildTargetSelectOptions(srItem, resolved.sel);
+      var targetOptsHtml = buildTargetSelectOptions(srItem, calc.resolved.sel);
       var pendingRecs = srItem.eval.pendingRecoveries || [];
       var expectedLeaves = getExpectedLeaves(srItem);
       var condChoices = getConditionalChoices(srItem);
@@ -1632,10 +1663,10 @@
         var hasSimVal = Object.prototype.hasOwnProperty.call(subSim, sl.key) && Engine.isNum(subSim[sl.key]);
         var curVal = hasSimVal ? subSim[sl.key] : (Engine.isNum(sl.baseVal) ? sl.baseVal : 0);
         var valLabelHtml = hasSimVal
-          ? '<span class="num" style="color:var(--accent);">' + fmt(curVal, 1) + '</span>'
+          ? '<span class="num sim-val-readout" style="color:var(--accent);">' + fmt(curVal, 1) + '</span>'
           : (sl.isExpected && Engine.isNum(sl.baseVal)
-            ? '<span class="num" style="color:var(--text-muted);font-style:italic;">Prev. ' + fmt(sl.baseVal, 1) + '</span>'
-            : '<span class="num" style="color:var(--text-muted);">Sin simular</span>');
+            ? '<span class="num sim-val-readout" style="color:var(--text-muted);font-style:italic;">Prev. ' + fmt(sl.baseVal, 1) + '</span>'
+            : '<span class="num sim-val-readout" style="color:var(--text-muted);">Sin simular</span>');
         slidersHtml +=
           '<div class="sim-row">' +
             '<div class="sim-row-head">' +
@@ -1664,8 +1695,6 @@
         bottomToolHtml = '<div class="sim-slider-block">' + slidersHtml + '</div>';
       }
 
-      var displayGrade = simSr.grade;
-      var gradeCls = displayGrade >= passG ? 'pass' : (displayGrade >= compG ? 'comp' : (srItem.eval.hasPending ? 'warn' : 'fail'));
       var safeSubColor = safeHex(sub.difficultyColor, null);
       var subColorStyle = safeSubColor ? '--sub-color:' + safeSubColor + ';' : '';
 
@@ -1680,21 +1709,18 @@
               '</div>' +
               '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:3px;">Acumulada: <strong class="num">' + fmt(srItem.grade, 2) + '</strong> · Mín: <strong class="num">' + fmt(srItem.minGuaranteed, 2) + '</strong> · Máx: <strong class="num">' + fmt(srItem.maxPossible, 2) + '</strong></div>' +
             '</div>' +
-            '<div class="subject-grade-box">' +
-              '<span class="subject-grade-val ' + gradeCls + ' ' + ((Object.keys(subSim).length === 0 && srItem.eval.isDefinitive) ? 'is-definitive' : 'is-provisional') + '">' + fmt(displayGrade, 2) + '</span>' +
-              (Object.keys(subSim).length > 0 ? '<span class="subject-grade-sub" style="color:var(--accent);">simulada</span>' : '<span class="subject-grade-sub">/ 10</span>') +
+            '<div class="subject-grade-box" data-finals-card-grade="' + esc(sub.id) + '">' +
+              renderFinalsCardGradeInner(srItem, simSr, subSim, passG, compG) +
             '</div>' +
           '</div>' +
 
           '<div style="display:flex;gap:8px;align-items:center;">' +
-            '<select class="form-control" style="padding:5px 9px;font-size:0.8rem;flex:1;" data-target-select="' + esc(sub.id) + '">' + targetOptsHtml + '</select>' +
+            '<select class="form-control" style="padding:5px 9px;font-size:0.8rem;flex:1;min-width:0;" data-target-select="' + esc(sub.id) + '">' + targetOptsHtml + '</select>' +
             renderSubjectRoundingSelect(sub) +
           '</div>' +
 
-          '<div class="final-targets-grid ' + (showCustomTarget ? '' : 'two-cols') + '">' +
-            renderTargetBox('Compensar (' + compG.toFixed(1) + ')', reqComp, 'comp', reqPass.status === 'achieved', fc, sub) +
-            renderTargetBox('Aprobar (' + passG.toFixed(1) + ')', reqPass, 'pass', false, fc, sub) +
-            (showCustomTarget ? renderTargetBox('Objetivo (' + customTargetGrade.toFixed(1) + ')', reqCustom, 'custom', false, fc, sub) : '') +
+          '<div class="final-targets-grid ' + (showCustomTarget ? '' : 'two-cols') + '" data-finals-card-targets="' + esc(sub.id) + '">' +
+            renderFinalsCardTargetsInner(sub, calc, fc, passG, compG) +
           '</div>' +
 
           bottomToolHtml +
@@ -1928,17 +1954,14 @@
 
   function formatCondOptionText(c) {
     var base = c.parentLabel ? (c.parentLabel + ' › ' + c.shortLabel) : c.shortLabel;
-    var parts = [base];
-    if (c.weight) parts.push('(' + c.weight + '%)');
-    if (c.isFinal) parts.push('· FINAL');
-    if (c.isExpected) parts.push('· I prev. ' + fmt(c.baseScore, 1));
-    else if (!c.isRecu) parts.push('· Pend.');
-    return parts.join(' ');
+    var suffix = [];
+    if (c.weight) suffix.push(c.weight + '%');
+    if (c.isExpected) suffix.push('I ' + fmt(c.baseScore, 1));
+    return suffix.length ? (base + ' (' + suffix.join(' · ') + ')') : base;
   }
 
-  function renderConditionalPanel(sr, choices, subSim, fc, passG, compG) {
+  function renderConditionalOutputHtml(sr, choices, st, subSim, fc, passG, compG) {
     var sub = sr.subject;
-    var st = ensureConditionalState(sub.id, choices, subSim);
     var givenChoice = choices.find(function (c) { return c.key === st.givenKey; }) || choices[0];
     var solveChoice = choices.find(function (c) { return c.key === st.solveKey; }) || choices[1];
     var otherChoices = choices.filter(function (c) { return c.key !== st.givenKey && c.key !== st.solveKey; });
@@ -1963,94 +1986,13 @@
     var cReqComp = Engine.solveRequiredScore(sub, [st.solveKey], compG, liveOv);
     var cReqCustom = showCustomTarget ? Engine.solveRequiredScore(sub, [st.solveKey], customTargetGrade, liveOv) : null;
 
-    var optsA = '';
-    var optsB = '';
-    choices.forEach(function (c) {
-      var txt = formatCondOptionText(c);
-      optsA += '<option value="' + esc(c.key) + '" ' + (c.key === st.givenKey ? 'selected' : '') + '>' + esc(txt) + '</option>';
-      optsB += '<option value="' + esc(c.key) + '" ' + (c.key === st.solveKey ? 'selected' : '') + '>' + esc(txt) + '</option>';
-    });
-
-    // Quick preset chips for Item A (including Expected I chip if applicable!)
-    var presetVals = [4, 5, 6, 7, 8, 9, 10];
-    var presetsHtml = '';
-    if (givenChoice.isExpected && Engine.isNum(givenChoice.baseScore)) {
-      var expActive = Math.abs(st.givenScore - givenChoice.baseScore) < 0.05;
-      presetsHtml +=
-        '<button type="button" class="cond-chip cond-chip-exp ' + (expActive ? 'active' : '') + '" data-cond-step="' + givenChoice.baseScore + '" data-cond-sub="' + esc(sub.id) + '" title="Usar tu nota prevista actual">' +
-          '<i>I</i> Prevista (' + fmt(givenChoice.baseScore, 1) + ')' +
-        '</button>';
-    }
-    for (var pi = 0; pi < presetVals.length; pi++) {
-      var pv = presetVals[pi];
-      var pAct = Math.abs(st.givenScore - pv) < 0.05;
-      presetsHtml +=
-        '<button type="button" class="cond-chip ' + (pAct ? 'active' : '') + '" data-cond-step="' + pv + '" data-cond-sub="' + esc(sub.id) + '">' + pv + '</button>';
-    }
-
-    // Extra evaluations block (shown automatically when there are 3+ pending/expected/recu items)
-    var othersHtml = '';
     var fixedExtrasList = [];
-    if (otherChoices.length > 0) {
-      var anyOtherTouched = false;
-      var otherRowsHtml = '';
-
-      otherChoices.forEach(function (oc) {
-        var val = st.otherScores[oc.key];
-        var hasVal = Engine.isNum(val);
-        if (hasVal) {
-          fixedExtrasList.push('<strong>' + esc(oc.displayName) + ' = ' + fmt(val, 1) + '</strong>');
-        }
-        var defVal = (oc.isExpected && Engine.isNum(oc.baseScore)) ? oc.baseScore : null;
-        if (st.otherTouched[oc.key] && (hasVal !== (defVal !== null) || (hasVal && defVal !== null && Math.abs(val - defVal) > 0.01))) {
-          anyOtherTouched = true;
-        }
-        var tint = hasVal ? gradeTintClass(val) : '';
-        var sliderVal = hasVal ? val : (oc.isExpected && Engine.isNum(oc.baseScore) ? oc.baseScore : 5);
-
-        otherRowsHtml +=
-          '<div class="cond-other-row ' + (hasVal ? 'is-fixed' : 'is-pending') + '">' +
-            '<div class="cond-other-info">' +
-              '<span class="cond-other-name">' +
-                (oc.parentLabel && oc.displayName === oc.shortLabel ? '<span class="cond-other-parent">' + esc(oc.parentLabel) + ' › </span>' : '') +
-                esc(oc.displayName) +
-              '</span>' +
-              '<div class="cond-tag-row">' + renderCondChoiceTags(oc) + '</div>' +
-            '</div>' +
-            '<div class="cond-other-controls">' +
-              '<input type="range" class="sim-range cond-other-slider ' + (hasVal ? '' : 'is-unset') + '" min="0" max="10" step="0.5" value="' + sliderVal + '" data-cond-other-slider="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" title="Desliza para fijar una nota simulada en ' + esc(oc.displayName) + '" />' +
-              '<input type="text" inputmode="decimal" class="cond-other-num num ' + tint + '" value="' + (hasVal ? fmt(val, 1) : '') + '" placeholder="Pend." data-cond-other-num="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" aria-label="Nota simulada en ' + esc(oc.displayName) + '" />' +
-              (hasVal
-                ? '<button type="button" class="cond-other-action-btn" data-cond-other-clear="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" title="Dejar como pendiente (vacío)">✕</button>'
-                : (oc.isExpected && Engine.isNum(oc.baseScore)
-                  ? '<button type="button" class="cond-other-restore-btn" data-cond-other-restore="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" data-cond-restore-val="' + oc.baseScore + '" title="Restaurar nota prevista (' + fmt(oc.baseScore, 1) + ')"><i>I</i> ' + fmt(oc.baseScore, 1) + '</button>'
-                  : '<span class="cond-other-action-spacer"></span>')) +
-            '</div>' +
-          '</div>';
-      });
-
-      var fixedCount = fixedExtrasList.length;
-      var statusLabel = fixedCount === 0
-        ? 'sin fijar (pendientes)'
-        : (fixedCount === otherChoices.length
-          ? (fixedCount === 1 ? '1 fijada' : fixedCount + ' fijadas')
-          : (fixedCount + ' de ' + otherChoices.length + ' fijadas'));
-
-      othersHtml =
-        '<div class="cond-others-box">' +
-          '<div class="cond-others-head">' +
-            '<div class="cond-others-title">' +
-              '<span>📌 Otras notas en juego</span>' +
-              '<span class="cond-others-pill">' + esc(statusLabel) + '</span>' +
-            '</div>' +
-            (anyOtherTouched
-              ? '<button type="button" class="cond-mini-btn" data-cond-others-reset="' + esc(sub.id) + '" title="Restaurar las demás notas a sus previstas / pendientes">↺ Por defecto</button>'
-              : '') +
-          '</div>' +
-          '<div class="cond-others-hint">Fija una nota a las demás evaluaciones para incluirlas en el cálculo (vacío = pendiente).</div>' +
-          '<div class="cond-others-list">' + otherRowsHtml + '</div>' +
-        '</div>';
-    }
+    otherChoices.forEach(function (oc) {
+      var val = st.otherScores[oc.key];
+      if (Engine.isNum(val)) {
+        fixedExtrasList.push('<strong>' + esc(oc.displayName) + ' = ' + fmt(val, 1) + '</strong>');
+      }
+    });
 
     // Dynamic natural-language summary of the exact scenario being evaluated
     var extrasSummaryHtml = '';
@@ -2123,10 +2065,139 @@
     }
 
     var applySolveVal = cReqPass.status === 'achieved' ? 0 : (cReqPass.status === 'needed' ? Math.round(cReqPass.required * 100) / 100 : 10);
+
+    return (
+      '<div class="cond-result-section">' +
+        sentenceBannerHtml +
+        '<div class="cond-results-row ' + (showCustomTarget ? 'three-cols' : '') + '">' +
+          renderTargetBox('Compensar (' + compG.toFixed(1) + ')', cReqComp, 'comp', cReqPass.status === 'achieved', fc, sub) +
+          renderTargetBox('Aprobar (' + passG.toFixed(1) + ')', cReqPass, 'pass', false, fc, sub) +
+          (showCustomTarget ? renderTargetBox('Objetivo (' + customTargetGrade.toFixed(1) + ')', cReqCustom, 'custom', false, fc, sub) : '') +
+        '</div>' +
+        solveExpectedInsightHtml +
+      '</div>' +
+
+      '<div class="cond-matrix-section">' +
+        '<div class="cond-matrix-caption">📊 Escenarios rápidos · pulsa una nota de <strong>' + esc(givenChoice.displayName) + '</strong> para probarla:</div>' +
+        '<div class="cond-matrix-wrap">' +
+          '<table class="cond-matrix">' +
+            '<thead><tr><th class="cond-th-corner">Si ' + esc(givenChoice.displayName.slice(0, 12)) + '</th>' + headCols + '</tr></thead>' +
+            '<tbody>' +
+              '<tr><td class="cond-row-label">Aprobar (' + passG.toFixed(0) + ')</td>' + passCols + '</tr>' +
+              '<tr><td class="cond-row-label">Comp. (' + compG.toFixed(0) + ')</td>' + compCols + '</tr>' +
+              (showCustomTarget ? '<tr><td class="cond-row-label">Obj. (' + customTargetGrade.toFixed(1) + ')</td>' + customCols + '</tr>' : '') +
+            '</tbody>' +
+          '</table>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="cond-footer-bar">' +
+        '<button type="button" class="btn btn-xs btn-primary cond-sim-handoff-btn" data-cond-to-sim="' + esc(sub.id) + '" data-cond-bv="' + applySolveVal + '" title="Cargar esta combinación completa en el Simulador para ver su efecto en tu media global y créditos">' +
+          '🧪 Cargar escenario en Simulador →' +
+        '</button>' +
+      '</div>'
+    );
+  }
+
+  function renderConditionalPanel(sr, choices, subSim, fc, passG, compG) {
+    var sub = sr.subject;
+    var st = ensureConditionalState(sub.id, choices, subSim);
+    var givenChoice = choices.find(function (c) { return c.key === st.givenKey; }) || choices[0];
+    var solveChoice = choices.find(function (c) { return c.key === st.solveKey; }) || choices[1];
+    var otherChoices = choices.filter(function (c) { return c.key !== st.givenKey && c.key !== st.solveKey; });
+
+    var optsA = '';
+    var optsB = '';
+    choices.forEach(function (c) {
+      var txt = formatCondOptionText(c);
+      optsA += '<option value="' + esc(c.key) + '" ' + (c.key === st.givenKey ? 'selected' : '') + '>' + esc(txt) + '</option>';
+      optsB += '<option value="' + esc(c.key) + '" ' + (c.key === st.solveKey ? 'selected' : '') + '>' + esc(txt) + '</option>';
+    });
+
+    // Quick preset chips for Item A (including Expected I chip if applicable!)
+    var presetVals = [4, 5, 6, 7, 8, 9, 10];
+    var presetsHtml = '';
+    if (givenChoice.isExpected && Engine.isNum(givenChoice.baseScore)) {
+      var expActive = Math.abs(st.givenScore - givenChoice.baseScore) < 0.05;
+      presetsHtml +=
+        '<button type="button" class="cond-chip cond-chip-exp ' + (expActive ? 'active' : '') + '" data-cond-step="' + givenChoice.baseScore + '" data-cond-sub="' + esc(sub.id) + '" title="Usar tu nota prevista actual">' +
+          '<i>I</i> Prevista (' + fmt(givenChoice.baseScore, 1) + ')' +
+        '</button>';
+    }
+    for (var pi = 0; pi < presetVals.length; pi++) {
+      var pv = presetVals[pi];
+      var pAct = Math.abs(st.givenScore - pv) < 0.05;
+      presetsHtml +=
+        '<button type="button" class="cond-chip ' + (pAct ? 'active' : '') + '" data-cond-step="' + pv + '" data-cond-sub="' + esc(sub.id) + '">' + pv + '</button>';
+    }
+
+    // Extra evaluations block (shown automatically when there are 3+ pending/expected/recu items)
+    var othersHtml = '';
+    if (otherChoices.length > 0) {
+      var anyOtherTouched = false;
+      var fixedCount = 0;
+      var otherRowsHtml = '';
+
+      otherChoices.forEach(function (oc) {
+        var val = st.otherScores[oc.key];
+        var hasVal = Engine.isNum(val);
+        if (hasVal) fixedCount++;
+        var defVal = (oc.isExpected && Engine.isNum(oc.baseScore)) ? oc.baseScore : null;
+        if (st.otherTouched[oc.key] && (hasVal !== (defVal !== null) || (hasVal && defVal !== null && Math.abs(val - defVal) > 0.01))) {
+          anyOtherTouched = true;
+        }
+        var tint = hasVal ? gradeTintClass(val) : '';
+        var sliderVal = hasVal ? val : (oc.isExpected && Engine.isNum(oc.baseScore) ? oc.baseScore : 5);
+
+        otherRowsHtml +=
+          '<div class="cond-other-row ' + (hasVal ? 'is-fixed' : 'is-pending') + '">' +
+            '<div class="cond-other-top">' +
+              '<div class="cond-other-info">' +
+                '<span class="cond-other-name">' +
+                  (oc.parentLabel && oc.displayName === oc.shortLabel ? '<span class="cond-other-parent">' + esc(oc.parentLabel) + ' › </span>' : '') +
+                  esc(oc.displayName) +
+                '</span>' +
+                '<div class="cond-tag-row">' + renderCondChoiceTags(oc) + '</div>' +
+              '</div>' +
+              '<div class="cond-other-value-group">' +
+                '<input type="text" inputmode="decimal" class="cond-other-num num ' + tint + '" value="' + (hasVal ? fmt(val, 1) : '') + '" placeholder="Pend." data-cond-other-num="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" aria-label="Nota simulada en ' + esc(oc.displayName) + '" />' +
+                (hasVal
+                  ? '<button type="button" class="cond-other-action-btn" data-cond-other-clear="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" title="Dejar como pendiente (vacío)">✕</button>'
+                  : (oc.isExpected && Engine.isNum(oc.baseScore)
+                    ? '<button type="button" class="cond-other-restore-btn" data-cond-other-restore="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" data-cond-restore-val="' + oc.baseScore + '" title="Restaurar nota prevista (' + fmt(oc.baseScore, 1) + ')"><i>I</i> ' + fmt(oc.baseScore, 1) + '</button>'
+                    : '')) +
+              '</div>' +
+            '</div>' +
+            '<input type="range" class="sim-range cond-other-slider ' + (hasVal ? '' : 'is-unset') + '" min="0" max="10" step="0.1" value="' + sliderVal + '" data-cond-other-slider="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" title="Desliza para fijar una nota simulada en ' + esc(oc.displayName) + '" />' +
+          '</div>';
+      });
+
+      var statusLabel = fixedCount === 0
+        ? 'sin fijar (pendientes)'
+        : (fixedCount === otherChoices.length
+          ? (fixedCount === 1 ? '1 fijada' : fixedCount + ' fijadas')
+          : (fixedCount + ' de ' + otherChoices.length + ' fijadas'));
+
+      othersHtml =
+        '<div class="cond-others-box" data-cond-others-box="' + esc(sub.id) + '">' +
+          '<div class="cond-others-head">' +
+            '<div class="cond-others-title">' +
+              '<span>📌 Otras notas en juego</span>' +
+              '<span class="cond-others-pill" data-cond-others-pill="' + esc(sub.id) + '">' + esc(statusLabel) + '</span>' +
+            '</div>' +
+            (anyOtherTouched
+              ? '<button type="button" class="cond-mini-btn" data-cond-others-reset="' + esc(sub.id) + '" title="Restaurar las demás notas a sus previstas / pendientes">↺ Por defecto</button>'
+              : '') +
+          '</div>' +
+          '<div class="cond-others-hint">Fija una nota a las demás evaluaciones para incluirlas en el cálculo (vacío = pendiente).</div>' +
+          '<div class="cond-others-list">' + otherRowsHtml + '</div>' +
+        '</div>';
+    }
+
     var givenTint = gradeTintClass(st.givenScore);
 
     return (
-      '<div class="cond-panel">' +
+      '<div class="cond-panel" data-cond-panel="' + esc(sub.id) + '">' +
         '<div class="cond-pair-row">' +
           '<div class="cond-role-box role-given">' +
             '<div class="cond-role-head">' +
@@ -2156,39 +2227,13 @@
             '</div>' +
           '</div>' +
           '<input type="range" class="sim-range" min="0" max="10" step="0.1" value="' + st.givenScore + '" data-cond-slider="' + esc(sub.id) + '" />' +
-          '<div class="cond-presets-row">' + presetsHtml + '</div>' +
+          '<div class="cond-presets-row" data-cond-presets="' + esc(sub.id) + '">' + presetsHtml + '</div>' +
         '</div>' +
 
         othersHtml +
 
-        '<div class="cond-result-section">' +
-          sentenceBannerHtml +
-          '<div class="cond-results-row ' + (showCustomTarget ? 'three-cols' : '') + '">' +
-            renderTargetBox('Compensar (' + compG.toFixed(1) + ')', cReqComp, 'comp', cReqPass.status === 'achieved', fc, sub) +
-            renderTargetBox('Aprobar (' + passG.toFixed(1) + ')', cReqPass, 'pass', false, fc, sub) +
-            (showCustomTarget ? renderTargetBox('Objetivo (' + customTargetGrade.toFixed(1) + ')', cReqCustom, 'custom', false, fc, sub) : '') +
-          '</div>' +
-          solveExpectedInsightHtml +
-        '</div>' +
-
-        '<div class="cond-matrix-section">' +
-          '<div class="cond-matrix-caption">📊 Escenarios rápidos · pulsa una nota de <strong>' + esc(givenChoice.displayName) + '</strong> para probarla:</div>' +
-          '<div class="cond-matrix-wrap">' +
-            '<table class="cond-matrix">' +
-              '<thead><tr><th class="cond-th-corner">Si ' + esc(givenChoice.displayName.slice(0, 12)) + '</th>' + headCols + '</tr></thead>' +
-              '<tbody>' +
-                '<tr><td class="cond-row-label">Aprobar (' + passG.toFixed(0) + ')</td>' + passCols + '</tr>' +
-                '<tr><td class="cond-row-label">Comp. (' + compG.toFixed(0) + ')</td>' + compCols + '</tr>' +
-                (showCustomTarget ? '<tr><td class="cond-row-label">Obj. (' + customTargetGrade.toFixed(1) + ')</td>' + customCols + '</tr>' : '') +
-              '</tbody>' +
-            '</table>' +
-          '</div>' +
-        '</div>' +
-
-        '<div class="cond-footer-bar">' +
-          '<button type="button" class="btn btn-xs btn-primary cond-sim-handoff-btn" data-cond-to-sim="' + esc(sub.id) + '" data-cond-bv="' + applySolveVal + '" title="Cargar esta combinación completa en el Simulador para ver su efecto en tu media global y créditos">' +
-            '🧪 Cargar escenario en Simulador →' +
-          '</button>' +
+        '<div class="cond-live-output" data-cond-live-output="' + esc(sub.id) + '">' +
+          renderConditionalOutputHtml(sr, choices, st, subSim, fc, passG, compG) +
         '</div>' +
       '</div>'
     );
@@ -3096,16 +3141,200 @@
       });
     }
 
+    function applyTintClass(el, val) {
+      if (!el) return;
+      el.classList.remove('grade-tint-red', 'grade-tint-yellow', 'grade-tint-green');
+      var cls = gradeTintClass(val);
+      if (cls) el.classList.add(cls);
+    }
+
+    function bindSimBannerActions() {
+      var resetBtn = document.getElementById('btn-sim-reset');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+          simOverrides = {};
+          render();
+          showToast('Simulación reiniciada');
+        });
+      }
+
+      var applyBtn = document.getElementById('btn-sim-apply');
+      if (applyBtn) {
+        applyBtn.addEventListener('click', function () {
+          var skippedLocked = 0;
+          var appliedCount = 0;
+          pushUndo();
+          Object.keys(simOverrides).forEach(function (sid) {
+            var found = findSubjectById(sid);
+            if (!found) return;
+            if (!canEditGradesInQuarter(found.quarter.id)) {
+              skippedLocked++;
+              return;
+            }
+            var map = simOverrides[sid];
+            Object.keys(map).forEach(function (key) {
+              if (!Engine.isNum(map[key])) return;
+              var isRecu = key.slice(-6) === '__recu';
+              var nid = isRecu ? key.slice(0, -6) : key;
+              var ref = Engine.findNodeRef(found.subject.items, nid);
+              if (ref && ref.node) {
+                var val = Math.round(map[key] * 100) / 100;
+                if (isRecu) {
+                  ref.node.recoveryScore = val;
+                } else {
+                  ref.node.score = val;
+                  ref.node.isExpected = false;
+                }
+                if (draftGrades[sid]) {
+                  delete draftGrades[sid][key];
+                  delete draftGrades[sid][nid + '__exp'];
+                  if (Object.keys(draftGrades[sid]).length === 0) delete draftGrades[sid];
+                }
+                appliedCount++;
+              }
+            });
+          });
+          simOverrides = {};
+          saveState();
+          render();
+          if (skippedLocked > 0 && appliedCount === 0) {
+            showToast('Cuatrimestre anterior bloqueado: desbloquea el candado inferior para sobrescribirlo', 'warning');
+          } else if (skippedLocked > 0) {
+            showToast('Notas del Q actual guardadas (' + skippedLocked + ' de Qs anteriores bloqueadas)', 'warning', 'Deshacer', undo);
+          } else {
+            showToast('Notas simuladas guardadas como reales', 'success', 'Deshacer', undo);
+          }
+        });
+      }
+    }
+
+    // Live in-place DOM update while dragging a Simulador slider (NEVER destroys the dragged <input type="range">)
+    function updateFinalsSimLive(sid, sliderEl, val) {
+      var s = state.settings;
+      var fc = getFinalsColors();
+      var realEval = Engine.evaluateAll(state, draftGrades);
+      var srItem = realEval.subjectMap[sid];
+      if (!srItem) return;
+      var combined = mergeOverrides(draftGrades, simOverrides);
+      var simEval = Engine.evaluateAll(state, combined);
+      var simSr = simEval.subjectMap[sid] || srItem;
+      var subSim = simOverrides[sid] || {};
+
+      // 1. Update slider value readout in place
+      var simRow = sliderEl.closest('.sim-row');
+      var readout = simRow ? simRow.querySelector('.sim-val-readout') : null;
+      if (readout) {
+        readout.textContent = fmt(val, 1);
+        readout.style.color = 'var(--accent)';
+        readout.style.fontStyle = 'normal';
+      }
+
+      // 2. Update top simulation impact banner in place
+      var bannerHost = document.getElementById('sim-banner-host');
+      if (bannerHost) {
+        bannerHost.innerHTML = renderSimBannerHtml();
+        bindSimBannerActions();
+      }
+
+      // 3. Update subject grade badge & target boxes on this card in place
+      var safeSid = safeCssAttrVal(sid);
+      var gradeBox = document.querySelector('[data-finals-card-grade="' + safeSid + '"]');
+      if (gradeBox) {
+        gradeBox.innerHTML = renderFinalsCardGradeInner(srItem, simSr, subSim, s.passGrade, s.compMinGrade);
+      }
+
+      var calc = computeFinalsCardData(srItem, subSim, s.passGrade, s.compMinGrade);
+      var targetsBox = document.querySelector('[data-finals-card-targets="' + safeSid + '"]');
+      if (targetsBox) {
+        targetsBox.innerHTML = renderFinalsCardTargetsInner(srItem.subject, calc, fc, s.passGrade, s.compMinGrade);
+      }
+
+      // 4. Update summary table row in place
+      var sumRow = document.querySelector('[data-finals-summary-row="' + safeSid + '"]');
+      if (sumRow) {
+        sumRow.innerHTML = renderFinalsSummaryRowCells(srItem, calc, fc);
+      }
+    }
+
+    function bindCondOutputEvents(scopeEl) {
+      if (!scopeEl) return;
+      scopeEl.querySelectorAll('[data-cond-step]').forEach(function (el) {
+        el.addEventListener('click', function () {
+          var sid = el.getAttribute('data-cond-sub');
+          var val = parseFloat(el.getAttribute('data-cond-step'));
+          if (!conditionalState[sid] || isNaN(val)) return;
+          conditionalState[sid].givenScore = Engine.clamp(val, 0, 10);
+          render();
+        });
+      });
+
+      scopeEl.querySelectorAll('[data-cond-to-sim]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var sid = btn.getAttribute('data-cond-to-sim');
+          var bVal = parseFloat(btn.getAttribute('data-cond-bv'));
+          var st = conditionalState[sid];
+          if (!st) return;
+          if (!simOverrides[sid]) simOverrides[sid] = {};
+          var count = 0;
+          if (Engine.isNum(st.givenScore)) {
+            simOverrides[sid][st.givenKey] = st.givenScore;
+            count++;
+          }
+          if (!isNaN(bVal)) {
+            simOverrides[sid][st.solveKey] = bVal;
+            count++;
+          }
+          Object.keys(st.otherScores || {}).forEach(function (okey) {
+            if (okey === st.givenKey || okey === st.solveKey) return;
+            var ov = st.otherScores[okey];
+            if (Engine.isNum(ov)) {
+              simOverrides[sid][okey] = ov;
+              count++;
+            } else if (Object.prototype.hasOwnProperty.call(simOverrides[sid], okey)) {
+              delete simOverrides[sid][okey];
+            }
+          });
+          finalsCardTab[sid] = 'sim';
+          render();
+          showToast('Escenario cargado en el Simulador (' + count + (count === 1 ? ' nota' : ' notas') + ')', 'success');
+        });
+      });
+    }
+
+    // Live in-place DOM update while dragging ANY Conditional slider (NEVER destroys the dragged <input type="range">)
+    function updateConditionalLive(sid) {
+      var st = conditionalState[sid];
+      if (!st) return;
+      var s = state.settings;
+      var fc = getFinalsColors();
+      var realEval = Engine.evaluateAll(state, draftGrades);
+      var srItem = realEval.subjectMap[sid];
+      if (!srItem) return;
+      var choices = getConditionalChoices(srItem);
+      if (choices.length < 2) return;
+      var subSim = simOverrides[sid] || {};
+
+      var safeSid = safeCssAttrVal(sid);
+      var liveHost = document.querySelector('[data-cond-live-output="' + safeSid + '"]');
+      if (liveHost) {
+        liveHost.innerHTML = renderConditionalOutputHtml(srItem, choices, st, subSim, fc, s.passGrade, s.compMinGrade);
+        bindCondOutputEvents(liveHost);
+      }
+    }
+
     document.querySelectorAll('[data-sim-sub]').forEach(function (slider) {
       slider.addEventListener('input', function () {
         var sid = slider.getAttribute('data-sim-sub');
         var nid = slider.getAttribute('data-sim-node');
+        var val = parseFloat(slider.value);
+        if (isNaN(val)) return;
         if (!simOverrides[sid]) simOverrides[sid] = {};
-        simOverrides[sid][nid] = parseFloat(slider.value);
-        var focusSelector = '[data-sim-sub="' + safeCssAttrVal(sid) + '"][data-sim-node="' + safeCssAttrVal(nid) + '"]';
+        simOverrides[sid][nid] = val;
+        updateFinalsSimLive(sid, slider, val);
+      });
+      slider.addEventListener('change', function () {
+        // Re-sync full view cleanly once user releases the drag
         render();
-        var el = document.querySelector(focusSelector);
-        if (el) el.focus();
       });
     });
 
@@ -3183,11 +3412,26 @@
     document.querySelectorAll('[data-cond-slider]').forEach(function (slider) {
       slider.addEventListener('input', function () {
         var sid = slider.getAttribute('data-cond-slider');
-        if (!conditionalState[sid]) return;
-        conditionalState[sid].givenScore = parseFloat(slider.value);
-        render();
-        var el = document.querySelector('[data-cond-slider="' + safeCssAttrVal(sid) + '"]');
-        if (el) el.focus();
+        var st = conditionalState[sid];
+        var val = parseFloat(slider.value);
+        if (!st || isNaN(val)) return;
+        st.givenScore = val;
+
+        // Update sibling numeric box & preset chips without rebuilding the slider!
+        var safeSid = safeCssAttrVal(sid);
+        var numEl = document.querySelector('[data-cond-num="' + safeSid + '"]');
+        if (numEl) {
+          numEl.value = fmt(val, 1);
+          applyTintClass(numEl, val);
+        }
+        var presetsEl = document.querySelector('[data-cond-presets="' + safeSid + '"]');
+        if (presetsEl) {
+          presetsEl.querySelectorAll('[data-cond-step]').forEach(function (chip) {
+            var sv = parseFloat(chip.getAttribute('data-cond-step'));
+            chip.classList.toggle('active', !isNaN(sv) && Math.abs(val - sv) < 0.05);
+          });
+        }
+        updateConditionalLive(sid);
       });
     });
 
@@ -3211,30 +3455,48 @@
       });
     });
 
-    document.querySelectorAll('[data-cond-step]').forEach(function (el) {
-      el.addEventListener('click', function () {
-        var sid = el.getAttribute('data-cond-sub');
-        var val = parseFloat(el.getAttribute('data-cond-step'));
-        if (!conditionalState[sid] || isNaN(val)) return;
-        conditionalState[sid].givenScore = Engine.clamp(val, 0, 10);
-        render();
-      });
-    });
-
     // Extra evaluations controls (when subject has 3+ pending / expected / recovery items)
     document.querySelectorAll('[data-cond-other-slider]').forEach(function (slider) {
       slider.addEventListener('input', function () {
         var sid = slider.getAttribute('data-cond-other-slider');
         var okey = slider.getAttribute('data-cond-other-key');
         var st = conditionalState[sid];
-        if (!st) return;
+        var val = parseFloat(slider.value);
+        if (!st || isNaN(val)) return;
         if (!st.otherScores) st.otherScores = {};
         if (!st.otherTouched) st.otherTouched = {};
-        st.otherScores[okey] = parseFloat(slider.value);
+        st.otherScores[okey] = val;
         st.otherTouched[okey] = true;
+
+        // Update sibling numeric input, row highlight, and fixed count badge in place!
+        slider.classList.remove('is-unset');
+        var row = slider.closest('.cond-other-row');
+        if (row) {
+          row.classList.add('is-fixed');
+          row.classList.remove('is-pending');
+          var numEl = row.querySelector('[data-cond-other-num]');
+          if (numEl) {
+            numEl.value = fmt(val, 1);
+            applyTintClass(numEl, val);
+          }
+        }
+        var safeSid = safeCssAttrVal(sid);
+        var boxEl = document.querySelector('[data-cond-others-box="' + safeSid + '"]');
+        var pillEl = document.querySelector('[data-cond-others-pill="' + safeSid + '"]');
+        if (boxEl && pillEl) {
+          var totalRows = boxEl.querySelectorAll('.cond-other-row').length;
+          var fixedRows = boxEl.querySelectorAll('.cond-other-row.is-fixed').length;
+          pillEl.textContent = fixedRows === 0
+            ? 'sin fijar (pendientes)'
+            : (fixedRows === totalRows
+              ? (fixedRows === 1 ? '1 fijada' : fixedRows + ' fijadas')
+              : (fixedRows + ' de ' + totalRows + ' fijadas'));
+        }
+        updateConditionalLive(sid);
+      });
+      slider.addEventListener('change', function () {
+        // After releasing drag, sync action buttons (✕ clear / ↺ Por defecto) cleanly
         render();
-        var el = document.querySelector('[data-cond-other-slider="' + safeCssAttrVal(sid) + '"][data-cond-other-key="' + safeCssAttrVal(okey) + '"]');
-        if (el) el.focus();
       });
     });
 
@@ -3308,95 +3570,9 @@
       });
     });
 
-    document.querySelectorAll('[data-cond-to-sim]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var sid = btn.getAttribute('data-cond-to-sim');
-        var bVal = parseFloat(btn.getAttribute('data-cond-bv'));
-        var st = conditionalState[sid];
-        if (!st) return;
-        if (!simOverrides[sid]) simOverrides[sid] = {};
-        var count = 0;
-        if (Engine.isNum(st.givenScore)) {
-          simOverrides[sid][st.givenKey] = st.givenScore;
-          count++;
-        }
-        if (!isNaN(bVal)) {
-          simOverrides[sid][st.solveKey] = bVal;
-          count++;
-        }
-        Object.keys(st.otherScores || {}).forEach(function (okey) {
-          if (okey === st.givenKey || okey === st.solveKey) return;
-          var ov = st.otherScores[okey];
-          if (Engine.isNum(ov)) {
-            simOverrides[sid][okey] = ov;
-            count++;
-          } else if (Object.prototype.hasOwnProperty.call(simOverrides[sid], okey)) {
-            delete simOverrides[sid][okey];
-          }
-        });
-        finalsCardTab[sid] = 'sim';
-        render();
-        showToast('Escenario cargado en el Simulador (' + count + (count === 1 ? ' nota' : ' notas') + ')', 'success');
-      });
-    });
-
-    var resetBtn = document.getElementById('btn-sim-reset');
-    if (resetBtn) {
-      resetBtn.addEventListener('click', function () {
-        simOverrides = {};
-        render();
-        showToast('Simulación reiniciada');
-      });
-    }
-
-    var applyBtn = document.getElementById('btn-sim-apply');
-    if (applyBtn) {
-      applyBtn.addEventListener('click', function () {
-        var skippedLocked = 0;
-        var appliedCount = 0;
-        pushUndo();
-        Object.keys(simOverrides).forEach(function (sid) {
-          var found = findSubjectById(sid);
-          if (!found) return;
-          if (!canEditGradesInQuarter(found.quarter.id)) {
-            skippedLocked++;
-            return;
-          }
-          var map = simOverrides[sid];
-          Object.keys(map).forEach(function (key) {
-            if (!Engine.isNum(map[key])) return;
-            var isRecu = key.slice(-6) === '__recu';
-            var nid = isRecu ? key.slice(0, -6) : key;
-            var ref = Engine.findNodeRef(found.subject.items, nid);
-            if (ref && ref.node) {
-              var val = Math.round(map[key] * 100) / 100;
-              if (isRecu) {
-                ref.node.recoveryScore = val;
-              } else {
-                ref.node.score = val;
-                ref.node.isExpected = false;
-              }
-              if (draftGrades[sid]) {
-                delete draftGrades[sid][key];
-                delete draftGrades[sid][nid + '__exp'];
-                if (Object.keys(draftGrades[sid]).length === 0) delete draftGrades[sid];
-              }
-              appliedCount++;
-            }
-          });
-        });
-        simOverrides = {};
-        saveState();
-        render();
-        if (skippedLocked > 0 && appliedCount === 0) {
-          showToast('Cuatrimestre anterior bloqueado: desbloquea el candado inferior para sobrescribirlo', 'warning');
-        } else if (skippedLocked > 0) {
-          showToast('Notas del Q actual guardadas (' + skippedLocked + ' de Qs anteriores bloqueadas)', 'warning', 'Deshacer', undo);
-        } else {
-          showToast('Notas simuladas guardadas como reales', 'success', 'Deshacer', undo);
-        }
-      });
-    }
+    // Bind quick chips, matrix cells & Simulator handoff buttons across all conditional panels
+    bindCondOutputEvents(document.getElementById('main-content'));
+    bindSimBannerActions();
   }
 
   function bindCompCheckboxes() {

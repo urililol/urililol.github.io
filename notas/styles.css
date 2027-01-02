@@ -2024,6 +2024,9 @@ body[data-mode="edit"] .grade-row {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .cond-others-head {
@@ -2084,19 +2087,29 @@ body[data-mode="edit"] .grade-row {
 
 .cond-other-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 9px;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--bg-surface-subtle);
   border: 1px solid var(--border-subtle);
   transition: border-color 0.14s ease, background 0.14s ease;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .cond-other-row.is-fixed {
   border-color: var(--accent-border);
   background: var(--bg-surface);
+}
+
+.cond-other-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 .cond-other-info {
@@ -2125,23 +2138,24 @@ body[data-mode="edit"] .grade-row {
   font-weight: 500;
 }
 
-.cond-other-controls {
-  display: flex;
+.cond-other-value-group {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
-.cond-other-slider {
-  width: 78px;
-  flex-shrink: 0;
+.sim-range.cond-other-slider {
+  width: 100%;
+  display: block;
+  margin: 0;
 }
 
-.cond-other-slider.is-unset {
-  opacity: 0.45;
+.sim-range.cond-other-slider.is-unset {
+  opacity: 0.48;
 }
 
-.cond-other-slider.is-unset:hover {
+.sim-range.cond-other-slider.is-unset:hover {
   opacity: 0.85;
 }
 
@@ -2217,6 +2231,13 @@ body[data-mode="edit"] .grade-row {
 .cond-other-action-spacer {
   width: 24px;
   flex-shrink: 0;
+}
+
+.cond-live-output {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 .cond-result-section {
@@ -2763,9 +2784,6 @@ body[data-mode="edit"] .grade-row {
   .final-targets-grid { grid-template-columns: minmax(0, 1fr); }
   .cond-pair-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .cond-swap-btn { width: 100%; height: 28px; border-radius: 8px; }
-  .cond-other-row { flex-direction: column; align-items: stretch; gap: 7px; }
-  .cond-other-controls { justify-content: space-between; }
-  .cond-other-slider { flex: 1; width: auto; }
   .cond-results-row.three-cols { grid-template-columns: minmax(0, 1fr); }
 }
 
