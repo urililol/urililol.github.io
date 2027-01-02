@@ -1080,8 +1080,9 @@ body[data-mode="edit"] .subjects-col,
 
 .subject-grade-sub {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .subject-grade-val.pass { color: var(--success); }

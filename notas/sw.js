@@ -4,19 +4,19 @@
  * Offline: falls back to cached static app shell so the device's offline copy opens cleanly.
  * Never caches Firebase Auth / Firestore requests (cloud always stays live).
  */
-const CACHE_NAME = 'uninotas-shell-v9';
+const CACHE_NAME = 'uninotas-shell-v10';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './favicon.svg?v=8',
-  './styles.css?v=8',
-  './js/firebase-config.js?v=8',
-  './js/defaultData.js?v=8',
-  './js/engine.js?v=8',
-  './js/charts.js?v=8',
-  './js/excel-importer.js?v=8',
-  './js/firebase-service.js?v=8',
-  './js/app.js?v=8'
+  './favicon.svg?v=9',
+  './styles.css?v=9',
+  './js/firebase-config.js?v=9',
+  './js/defaultData.js?v=9',
+  './js/engine.js?v=9',
+  './js/charts.js?v=9',
+  './js/excel-importer.js?v=9',
+  './js/firebase-service.js?v=9',
+  './js/app.js?v=9'
 ];
 
 self.addEventListener('install', function (event) {

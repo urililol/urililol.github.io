@@ -337,19 +337,29 @@
 
   /**
    * Compute the true maximum achievable grade of a subject considering:
-   *  - All pending leaf evaluations set to 10 (including bonus items)
+   *  - All pending leaf evaluations AND expected (unconfirmed) leaves set to 10
    *  - All pending recovery slots (hasRecovery && recoveryScore == null) set to 10
    *  - Any automatic liftRules triggered by those exams reaching >= triggerMin
-   *  - Any optional flat bonus points configured while pending
+   *  - Any optional flat bonus points configured while pending/provisional
    */
   function computeMaxPossible(subject, baseOverrides) {
     const ov = Object.assign({}, baseOverrides || {});
     const evNow = evaluateSubject(subject, ov);
     if (evNow.hasManualGrade) return evNow.grade;
 
-    // 1. Set every pending leaf (score == null and rec == null) to 10
-    for (let i = 0; i < evNow.pendingLeaves.length; i++) {
-      ov[evNow.pendingLeaves[i].node.id] = 10;
+    // 1. Set every pending OR expected (I) leaf to 10
+    for (let i = 0; i < evNow.leaves.length; i++) {
+      const node = evNow.leaves[i].node;
+      const val = Object.prototype.hasOwnProperty.call(ov, node.id) ? ov[node.id] : node.score;
+      const expKey = node.id + '__exp';
+      const isExp = Object.prototype.hasOwnProperty.call(ov, expKey) ? Boolean(ov[expKey]) : Boolean(node.isExpected);
+      const recKey = node.id + '__recu';
+      const rawRec = Object.prototype.hasOwnProperty.call(ov, recKey) ? ov[recKey] : node.recoveryScore;
+      const hasRec = node.hasRecovery && isNum(rawRec);
+      if ((!isNum(val) && !hasRec) || isExp) {
+        ov[node.id] = 10;
+        ov[expKey] = false;
+      }
     }
 
     // 2. Set every pending recovery slot (hasRecovery && recoveryScore == null) to 10
@@ -360,11 +370,47 @@
     // Evaluating via evaluateSubject automatically triggers all Pass-2 liftRules from updated Pass-1 values!
     const evMax = evaluateSubject(subject, ov);
     let maxVal = Math.max(evNow.calculatedGrade, evMax.calculatedGrade);
-    // If subject still has pending items and has an optional flat bonus configured but not yet activated, include it in potential max
-    if (evNow.hasPending && !subject.bonusActive && isNum(subject.bonusPoints) && subject.bonusPoints > 0) {
+    // If subject still has pending/unconfirmed items and has an optional flat bonus configured but not yet activated, include it in potential max
+    if ((evNow.hasPending || !evNow.isDefinitive) && !subject.bonusActive && isNum(subject.bonusPoints) && subject.bonusPoints > 0) {
       maxVal += subject.bonusPoints;
     }
     return maxVal;
+  }
+
+  /**
+   * Compute the minimum guaranteed grade already secured in a subject:
+   *  - Keeps every DEFINITIVE leaf score (including definitive subnotes inside weighted/average subgroups)
+   *  - Ignores/zeroes out every missing (pending) leaf AND every expected/unconfirmed (`I`) leaf
+   *    so average subgroups reflect worst-case denominator if pending/expected subnotes score 0
+   *  - Keeps definitive recoveries (MAX) and active earned flat bonus
+   *  - Triggers liftRules only if the source exam is already definitively >= triggerMin
+   */
+  function computeMinGuaranteed(subject, baseOverrides) {
+    const ov = Object.assign({}, baseOverrides || {});
+    const evNow = evaluateSubject(subject, ov);
+    if (evNow.hasManualGrade) return evNow.grade;
+
+    const minOv = Object.assign({}, ov);
+    for (let i = 0; i < evNow.leaves.length; i++) {
+      const node = evNow.leaves[i].node;
+      const val = Object.prototype.hasOwnProperty.call(ov, node.id) ? ov[node.id] : node.score;
+      const expKey = node.id + '__exp';
+      const isExp = Object.prototype.hasOwnProperty.call(ov, expKey) ? Boolean(ov[expKey]) : Boolean(node.isExpected);
+      const recKey = node.id + '__recu';
+      const rawRec = Object.prototype.hasOwnProperty.call(ov, recKey) ? ov[recKey] : node.recoveryScore;
+      const hasDefRec = node.hasRecovery && isNum(rawRec);
+
+      if (!isNum(val) || isExp) {
+        minOv[node.id] = 0;
+        minOv[expKey] = false;
+        if (!hasDefRec && node.hasRecovery) {
+          minOv[recKey] = 0;
+        }
+      }
+    }
+
+    const evMin = evaluateSubject(subject, minOv);
+    return Math.max(0, evMin.calculatedGrade);
   }
 
   /**
@@ -537,6 +583,7 @@
         const reqPass = solveRequiredScore(sub, targetIds, passGrade, subSim);
         const reqComp = solveRequiredScore(sub, targetIds, compMinGrade, subSim);
         const maxPossible = computeMaxPossible(sub, subSim);
+        const minGuaranteed = computeMinGuaranteed(sub, subSim);
 
         const subRes = {
           subject: sub,
@@ -558,7 +605,8 @@
           primaryTarget: targetInfo,
           reqPass: reqPass,
           reqComp: reqComp,
-          maxPossible: maxPossible
+          maxPossible: maxPossible,
+          minGuaranteed: minGuaranteed
         };
 
         subResults.push(subRes);
@@ -719,6 +767,7 @@
     evaluateSubject: evaluateSubject,
     pickPrimaryTargetLeaf: pickPrimaryTargetLeaf,
     computeMaxPossible: computeMaxPossible,
+    computeMinGuaranteed: computeMinGuaranteed,
     solveRequiredScore: solveRequiredScore,
     evaluateAll: evaluateAll,
     progressColor: progressColor

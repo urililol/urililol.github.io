@@ -1655,7 +1655,7 @@
                 '<button class="subject-link-btn" style="font-size:1.02rem;font-family:var(--font-display);font-weight:700;" data-jump-subject="' + esc(sub.id) + '" data-jump-q="' + esc(srItem.quarterId) + '">' + esc(sub.name) + '</button>' +
                 '<span class="badge badge-neutral">' + esc(srItem.quarterName) + ' · ' + sub.credits + ' cr</span>' +
               '</div>' +
-              '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:3px;">Acumulada: <strong class="num">' + fmt(srItem.grade, 2) + '</strong> · Máx: <strong class="num">' + fmt(srItem.maxPossible, 2) + '</strong></div>' +
+              '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:3px;">Acumulada: <strong class="num">' + fmt(srItem.grade, 2) + '</strong> · Mín: <strong class="num">' + fmt(srItem.minGuaranteed, 2) + '</strong> · Máx: <strong class="num">' + fmt(srItem.maxPossible, 2) + '</strong></div>' +
             '</div>' +
             '<div class="subject-grade-box">' +
               '<span class="subject-grade-val ' + gradeCls + ' ' + ((Object.keys(subSim).length === 0 && srItem.eval.isDefinitive) ? 'is-definitive' : 'is-provisional') + '">' + fmt(displayGrade, 2) + '</span>' +
@@ -2316,16 +2316,23 @@
     }
 
     var gradeWeightCls = ev.isDefinitive ? 'is-definitive' : 'is-provisional';
+    var showMinMax = !ev.hasManualGrade && (ev.hasPending || !ev.isDefinitive);
     var gradeWeightTip = ev.hasManualGrade
       ? 'Nota final definitiva (modificada por el profesor)'
-      : (ev.isDefinitive
+      : (ev.isDefinitive && !ev.hasPending
         ? 'Nota final definitiva (todas las evaluaciones completadas)'
-        : (ev.hasExpected ? 'Nota provisional (incluye notas esperadas)' : 'Nota provisional (aún quedan evaluaciones pendientes)'));
+        : ('Nota provisional · Mínima asegurada (solo definitivas): ' + fmt(sr.minGuaranteed, 2) + ' · Máxima posible: ' + fmt(sr.maxPossible, 2)));
+
+    var gradeSubText = ev.hasManualGrade
+      ? '🎓 nota profe'
+      : (showMinMax
+        ? ('mín ' + fmt(sr.minGuaranteed, 2) + ' · máx ' + fmt(sr.maxPossible, 2))
+        : '/ 10');
 
     var gradeDisplayHtml =
       '<div class="subject-grade-box" title="' + esc(gradeWeightTip) + '">' +
         '<span class="subject-grade-val ' + gradeCls + ' ' + gradeWeightCls + '" data-live-sub-grade="' + esc(sub.id) + '">' + fmt(sr.grade, 2) + '</span>' +
-        '<span class="subject-grade-sub">' + (ev.hasManualGrade ? '🎓 nota profe' : (ev.hasPending ? 'máx ' + fmt(sr.maxPossible, 1) : (ev.isDefinitive ? '/ 10' : 'provisional'))) + '</span>' +
+        '<span class="subject-grade-sub" data-live-sub-range="' + esc(sub.id) + '">' + gradeSubText + '</span>' +
       '</div>';
 
     var catInfo = getCategoryInfo(sub.category);
@@ -2496,10 +2503,10 @@
         var roExpCls = (Engine.isNum(n.score) && n.isExpected) ? 'score-expected' : '';
         var roRecuTint = gradeTintClass(n.recoveryScore);
         scoreColHtml =
-          '<div style="display:flex;gap:4px;align-items:center;">' +
-            '<div class="score-readonly-val ' + roTint + ' ' + roExpCls + '" style="flex:1;" title="' + (n.isExpected ? 'Nota esperada (no confirmada)' : 'Nota definitiva · abre el candado inferior para editar') + '">' + roVal + '</div>' +
+          '<div class="score-cell-controls">' +
+            '<div class="score-readonly-val ' + roTint + ' ' + roExpCls + '" style="flex:1;min-width:0;" title="' + (n.isExpected ? 'Nota esperada (no confirmada)' : 'Nota definitiva · abre el candado inferior para editar') + '">' + roVal + '</div>' +
             (n.hasRecovery && Engine.isNum(n.recoveryScore)
-              ? '<div class="score-readonly-val ' + roRecuTint + '" style="width:52px;font-size:0.76rem;" title="Recuperación">' + fmt(n.recoveryScore, 2) + '</div>'
+              ? '<div class="score-readonly-val ' + roRecuTint + '" style="width:46px;flex:0 0 46px;font-size:0.74rem;" title="Recuperación">' + fmt(n.recoveryScore, 2) + '</div>'
               : '') +
           '</div>';
       } else {
@@ -2517,7 +2524,7 @@
         var savedRecuLabel = Engine.isNum(dispRecu.saved) ? fmt(dispRecu.saved, 2) : 'Vacío';
 
         scoreColHtml =
-          '<div style="display:flex;gap:3px;align-items:center;">' +
+          '<div class="score-cell-controls">' +
             '<input type="text" inputmode="decimal" class="score-cell-input ' + inpTint + ' ' + expCls + (hasAnyDraft ? ' is-draft' : '') + '" data-node-score="' + esc(n.id) + '" data-sub-id="' + esc(subject.id) + '" value="' + esc(valStr) + '" placeholder="Pend." title="' + (isExpectedNow ? 'Nota esperada (en cursiva, sin confirmar) · escribe ~nota o pulsa I' : 'Nota definitiva · escribe ~nota o pulsa I para marcar como esperada') + '" aria-label="Nota de ' + esc(n.name) + '" />' +
             (!isPend
               ? '<button type="button" class="expected-toggle-btn ' + (isExpectedNow ? 'active' : '') + '" data-toggle-expected="' + esc(n.id) + '" data-sub-id="' + esc(subject.id) + '" title="' + (isExpectedNow ? 'Nota esperada (en cursiva) · pulsa para marcar como definitiva' : 'Marcar como nota esperada (en cursiva, pendiente de confirmar)') + '">I</button>'
@@ -2526,7 +2533,7 @@
               ? '<button type="button" class="node-reset-btn" data-reset-node="' + esc(n.id) + '" data-sub-id="' + esc(subject.id) + '" title="Reiniciar a la última nota guardada (' + savedScoreLabel + ')">↺</button>'
               : '') +
             (n.hasRecovery
-              ? '<input type="text" inputmode="decimal" class="score-cell-input is-recu ' + recuTint + (dispRecu.isDraft ? ' is-draft' : '') + '" style="width:48px;" data-node-recu="' + esc(n.id) + '" data-sub-id="' + esc(subject.id) + '" value="' + (Engine.isNum(dispRecu.value) ? esc(String(dispRecu.value)) : '') + '" placeholder="Recu" title="Nota de recuperación (se toma el máximo)" />' +
+              ? '<input type="text" inputmode="decimal" class="score-cell-input is-recu ' + recuTint + (dispRecu.isDraft ? ' is-draft' : '') + '" data-node-recu="' + esc(n.id) + '" data-sub-id="' + esc(subject.id) + '" value="' + (Engine.isNum(dispRecu.value) ? esc(String(dispRecu.value)) : '') + '" placeholder="Recu" title="Nota de recuperación (se toma el máximo)" />' +
                 (dispRecu.isDraft
                   ? '<button type="button" class="node-reset-btn" data-reset-node-recu="' + esc(n.id) + '" data-sub-id="' + esc(subject.id) + '" title="Reiniciar recuperación a ' + savedRecuLabel + '">↺</button>'
                   : '')
@@ -3335,6 +3342,16 @@
             pillDraft.classList.toggle('is-definitive', Boolean(evDraft.isDefinitive));
             pillDraft.classList.toggle('is-provisional', !evDraft.isDefinitive);
           }
+          var rangeDraft = document.querySelector('[data-live-sub-range="' + safeCssAttrVal(sid) + '"]');
+          if (rangeDraft && !evDraft.hasManualGrade) {
+            if (evDraft.hasPending || !evDraft.isDefinitive) {
+              var minD = Engine.computeMinGuaranteed(found.subject, draftGrades[sid] || null);
+              var maxD = Engine.computeMaxPossible(found.subject, draftGrades[sid] || null);
+              rangeDraft.textContent = 'mín ' + fmt(minD, 2) + ' · máx ' + fmt(maxD, 2);
+            } else {
+              rangeDraft.textContent = '/ 10';
+            }
+          }
         } else {
           ref.node.score = clamped;
           if (parsed.forceExpected && Engine.isNum(clamped)) ref.node.isExpected = true;
@@ -3348,6 +3365,16 @@
             pill.textContent = fmt(ev.grade, 2);
             pill.classList.toggle('is-definitive', Boolean(ev.isDefinitive));
             pill.classList.toggle('is-provisional', !ev.isDefinitive);
+          }
+          var rangeEl = document.querySelector('[data-live-sub-range="' + safeCssAttrVal(sid) + '"]');
+          if (rangeEl && !ev.hasManualGrade) {
+            if (ev.hasPending || !ev.isDefinitive) {
+              var minE = Engine.computeMinGuaranteed(found.subject);
+              var maxE = Engine.computeMaxPossible(found.subject);
+              rangeEl.textContent = 'mín ' + fmt(minE, 2) + ' · máx ' + fmt(maxE, 2);
+            } else {
+              rangeEl.textContent = '/ 10';
+            }
           }
           saveState();
         }
