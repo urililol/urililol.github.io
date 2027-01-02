@@ -51,7 +51,7 @@
   var targetSelectionBySubject = {};
   var simOverrides = {};
   var finalsCardTab = {};    // { [subjectId]: 'sim' | 'cond' }
-  var conditionalState = {}; // { [subjectId]: { givenKey, solveKey, givenScore } }
+  var conditionalState = {}; // { [subjectId]: { givenKey, solveKey, givenScore, otherScores, otherTouched } }
 
   // =========================================================================
   // Utilities, Colors & Persistence
@@ -1175,8 +1175,18 @@
 
     var pendingBadge = document.getElementById('nav-pending-count');
     if (pendingBadge) {
-      pendingBadge.textContent = String(evalData.pendingSubjectsCount);
-      pendingBadge.style.display = evalData.pendingSubjectsCount > 0 ? 'inline-flex' : 'none';
+      var finalsRelevantCount = 0;
+      for (var pi = 0; pi < evalData.quarters.length; pi++) {
+        var pqr = evalData.quarters[pi];
+        for (var ps = 0; ps < pqr.subjects.length; ps++) {
+          var psr = pqr.subjects[ps];
+          if ((psr.eval.hasPending || psr.eval.hasExpected) && !psr.eval.hasManualGrade) {
+            finalsRelevantCount++;
+          }
+        }
+      }
+      pendingBadge.textContent = String(finalsRelevantCount);
+      pendingBadge.style.display = finalsRelevantCount > 0 ? 'inline-flex' : 'none';
     }
 
     document.querySelectorAll('.sidebar-nav > .nav-item').forEach(function (btn) {
@@ -1498,7 +1508,7 @@
       for (var si = 0; si < qr.subjects.length; si++) {
         var sr = qr.subjects[si];
         if (finalsFilter === 'pending') {
-          if (sr.eval.hasPending) subjectsList.push(sr);
+          if (sr.eval.hasPending || sr.eval.hasExpected) subjectsList.push(sr);
         } else if (finalsFilter === 'last') {
           if (qi === realEval.quarters.length - 1) subjectsList.push(sr);
         } else if (finalsFilter === 'all') {
@@ -1514,7 +1524,7 @@
     }
 
     var filterOpts =
-      '<option value="pending" ' + (finalsFilter === 'pending' ? 'selected' : '') + '>Asignaturas con pendientes</option>' +
+      '<option value="pending" ' + (finalsFilter === 'pending' ? 'selected' : '') + '>Pendientes y previstas (I)</option>' +
       '<option value="last" ' + (finalsFilter === 'last' ? 'selected' : '') + '>Último Q (' + esc(realEval.quarters.length ? realEval.quarters[realEval.quarters.length - 1].quarter.name : '') + ')</option>' +
       '<option value="all" ' + (finalsFilter === 'all' ? 'selected' : '') + '>Todas las asignaturas</option>';
     for (var i = 0; i < state.quarters.length; i++) {
@@ -1595,33 +1605,46 @@
 
       var targetOptsHtml = buildTargetSelectOptions(srItem, resolved.sel);
       var pendingRecs = srItem.eval.pendingRecoveries || [];
+      var expectedLeaves = getExpectedLeaves(srItem);
       var condChoices = getConditionalChoices(srItem);
       var hasConditional = condChoices.length >= 2;
       var cardTab = hasConditional ? (finalsCardTab[sub.id] || 'sim') : 'sim';
 
       var sliderEntries = [];
-      if (pendingLeaves.length > 0 || pendingRecs.length > 0) {
+      if (pendingLeaves.length > 0 || expectedLeaves.length > 0 || pendingRecs.length > 0) {
         pendingLeaves.forEach(function (pl) {
-          sliderEntries.push({ key: pl.node.id, label: pl.label, weight: pl.node.weight, baseVal: pl.node.score });
+          sliderEntries.push({ key: pl.node.id, label: pl.label, weight: pl.node.weight, baseVal: pl.node.score, isExpected: false, isRecu: false });
+        });
+        expectedLeaves.forEach(function (el) {
+          sliderEntries.push({ key: el.node.id, label: el.label, weight: el.node.weight, baseVal: el.baseScore, isExpected: true, isRecu: false });
         });
         pendingRecs.forEach(function (pr) {
-          sliderEntries.push({ key: pr.key, label: pr.label, weight: pr.node.weight, baseVal: pr.node.recoveryScore });
+          sliderEntries.push({ key: pr.key, label: pr.label, weight: pr.node.weight, baseVal: pr.node.recoveryScore, isExpected: false, isRecu: true });
         });
       } else if (leaves.length > 0) {
         var lastL = leaves[leaves.length - 1];
-        sliderEntries.push({ key: lastL.node.id, label: lastL.label, weight: lastL.node.weight, baseVal: lastL.node.score });
+        sliderEntries.push({ key: lastL.node.id, label: lastL.label, weight: lastL.node.weight, baseVal: lastL.node.score, isExpected: false, isRecu: false });
       }
 
       var slidersHtml = '';
       for (var sli = 0; sli < sliderEntries.length; sli++) {
         var sl = sliderEntries[sli];
-        var hasSimVal = Object.prototype.hasOwnProperty.call(subSim, sl.key);
+        var hasSimVal = Object.prototype.hasOwnProperty.call(subSim, sl.key) && Engine.isNum(subSim[sl.key]);
         var curVal = hasSimVal ? subSim[sl.key] : (Engine.isNum(sl.baseVal) ? sl.baseVal : 0);
+        var valLabelHtml = hasSimVal
+          ? '<span class="num" style="color:var(--accent);">' + fmt(curVal, 1) + '</span>'
+          : (sl.isExpected && Engine.isNum(sl.baseVal)
+            ? '<span class="num" style="color:var(--text-muted);font-style:italic;">Prev. ' + fmt(sl.baseVal, 1) + '</span>'
+            : '<span class="num" style="color:var(--text-muted);">Sin simular</span>');
         slidersHtml +=
           '<div class="sim-row">' +
             '<div class="sim-row-head">' +
-              '<span>Simular: ' + esc(sl.label) + (sl.weight ? ' <small style="color:var(--text-muted);">(' + sl.weight + '%)</small>' : '') + '</span>' +
-              '<span class="num" style="color:' + (hasSimVal ? 'var(--accent)' : 'var(--text-muted)') + ';">' + (hasSimVal ? fmt(curVal, 1) : 'Sin simular') + '</span>' +
+              '<span style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
+                '<span>Simular: ' + esc(sl.label) + '</span>' +
+                (sl.isExpected ? '<span class="cond-tag cond-tag-exp" title="Nota prevista (I)"><i>I</i></span>' : '') +
+                (sl.weight ? '<small style="color:var(--text-muted);">(' + sl.weight + '%)</small>' : '') +
+              '</span>' +
+              valLabelHtml +
             '</div>' +
             '<input type="range" class="sim-range" min="0" max="10" step="0.1" value="' + curVal + '" data-sim-sub="' + esc(sub.id) + '" data-sim-node="' + esc(sl.key) + '" />' +
           '</div>';
@@ -1632,7 +1655,7 @@
         bottomToolHtml =
           '<div class="card-mode-tabs">' +
             '<button type="button" class="card-mode-tab ' + (cardTab === 'sim' ? 'active' : '') + '" data-card-tab="sim" data-card-sub="' + esc(sub.id) + '">🎚️ Simulador</button>' +
-            '<button type="button" class="card-mode-tab ' + (cardTab === 'cond' ? 'active' : '') + '" data-card-tab="cond" data-card-sub="' + esc(sub.id) + '">🔀 Nota condicionada</button>' +
+            '<button type="button" class="card-mode-tab ' + (cardTab === 'cond' ? 'active' : '') + '" data-card-tab="cond" data-card-sub="' + esc(sub.id) + '">🔀 Nota condicionada' + (condChoices.length > 2 ? ' <span class="tab-mini-count">' + condChoices.length + '</span>' : '') + '</button>' +
           '</div>' +
           (cardTab === 'cond'
             ? renderConditionalPanel(srItem, condChoices, subSim, fc, passG, compG)
@@ -1727,7 +1750,36 @@
   }
 
   /**
-   * Collect all pending items (leaves + recoveries) eligible for conditional grade analysis.
+   * Collect all leaf evaluations currently marked as expected/forecast (`I`),
+   * respecting unsaved draft changes in Normal Mode.
+   */
+  function getExpectedLeaves(sr) {
+    var out = [];
+    var leaves = sr.eval.leaves || [];
+    var nodeMeta = sr.eval.nodeMeta || {};
+    var subDraft = draftGrades[sr.subject.id] || {};
+    for (var i = 0; i < leaves.length; i++) {
+      var l = leaves[i];
+      var meta = nodeMeta[l.node.id];
+      if (meta && meta.isExpected) {
+        var rawLeaf = Object.prototype.hasOwnProperty.call(subDraft, l.node.id) ? subDraft[l.node.id] : l.node.score;
+        var baseScore = Engine.isNum(rawLeaf) ? rawLeaf : meta.rawScore;
+        if (Engine.isNum(baseScore)) {
+          out.push({
+            node: l.node,
+            path: l.path,
+            label: l.label,
+            baseScore: baseScore
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Collect all pending items, expected (`I`) items, and pending recoveries
+   * eligible for conditional grade analysis.
    */
   function getConditionalChoices(sr) {
     var choices = [];
@@ -1742,65 +1794,164 @@
     }
     markF(sr.subject.items || [], false);
 
+    // 1. Pending leaves (not yet graded)
     (sr.eval.pendingLeaves || []).forEach(function (pl) {
       choices.push({
         key: pl.node.id,
         label: pl.label,
         shortLabel: pl.node.name,
+        parentLabel: (pl.path && pl.path.length > 1) ? pl.path.slice(0, -1).join(' › ') : '',
         weight: pl.node.weight || 0,
         isFinal: Boolean(finalIds[pl.node.id]),
-        isRecu: false
+        isRecu: false,
+        isExpected: false,
+        baseScore: null
       });
     });
 
+    // 2. Expected (I) leaves (tentative / forecast scores marked with I)
+    getExpectedLeaves(sr).forEach(function (el) {
+      choices.push({
+        key: el.node.id,
+        label: el.label,
+        shortLabel: el.node.name,
+        parentLabel: (el.path && el.path.length > 1) ? el.path.slice(0, -1).join(' › ') : '',
+        weight: el.node.weight || 0,
+        isFinal: Boolean(finalIds[el.node.id]),
+        isRecu: false,
+        isExpected: true,
+        baseScore: el.baseScore
+      });
+    });
+
+    // 3. Pending recoveries
     (sr.eval.pendingRecoveries || []).forEach(function (pr) {
       choices.push({
         key: pr.key,
         label: pr.label,
         shortLabel: pr.node.name + ' (Recu)',
+        parentLabel: (pr.path && pr.path.length > 1) ? pr.path.slice(0, -1).join(' › ') : '',
         weight: pr.node.weight || 0,
         isFinal: false,
-        isRecu: true
+        isRecu: true,
+        isExpected: false,
+        baseScore: null
       });
+    });
+
+    // Disambiguate displayName if two choices share the same shortLabel across groups
+    var nameCounts = {};
+    choices.forEach(function (c) { nameCounts[c.shortLabel] = (nameCounts[c.shortLabel] || 0) + 1; });
+    choices.forEach(function (c) {
+      c.displayName = (nameCounts[c.shortLabel] > 1 && c.parentLabel) ? c.label : c.shortLabel;
     });
 
     return choices;
   }
 
-  function ensureConditionalState(subId, choices) {
+  function ensureConditionalState(subId, choices, subSim) {
     var cur = conditionalState[subId];
     var keys = choices.map(function (c) { return c.key; });
-    if (cur && keys.indexOf(cur.givenKey) !== -1 && keys.indexOf(cur.solveKey) !== -1 && cur.givenKey !== cur.solveKey) {
-      return cur;
+    var st = cur;
+
+    if (!st || keys.indexOf(st.givenKey) === -1 || keys.indexOf(st.solveKey) === -1 || st.givenKey === st.solveKey) {
+      // Default solveKey (B): pending Final > expected Final > highest-weight pending > highest-weight
+      var solveChoice = choices.find(function (c) { return c.isFinal && !c.isExpected; })
+        || choices.find(function (c) { return c.isFinal; })
+        || choices.slice().sort(function (a, b) {
+          if (a.isExpected !== b.isExpected) return a.isExpected ? 1 : -1;
+          return (b.weight || 0) - (a.weight || 0);
+        })[0];
+
+      // Default givenKey (A): pending Recu > highest-weight expected (I) > highest-weight other
+      var others = choices.filter(function (c) { return c.key !== solveChoice.key; });
+      var givenChoice = others.find(function (c) { return c.isRecu; })
+        || others.filter(function (c) { return c.isExpected; }).sort(function (a, b) { return (b.weight || 0) - (a.weight || 0); })[0]
+        || others.slice().sort(function (a, b) { return (b.weight || 0) - (a.weight || 0); })[0];
+
+      var initScore = 7.0;
+      if (subSim && Engine.isNum(subSim[givenChoice.key])) {
+        initScore = Engine.clamp(subSim[givenChoice.key], 0, 10);
+      } else if (givenChoice.isExpected && Engine.isNum(givenChoice.baseScore)) {
+        initScore = Engine.clamp(givenChoice.baseScore, 0, 10);
+      }
+
+      st = {
+        givenKey: givenChoice.key,
+        solveKey: solveChoice.key,
+        givenScore: initScore,
+        otherScores: {},
+        otherTouched: {}
+      };
+      conditionalState[subId] = st;
     }
 
-    // Default solveKey (B): Final exam if present, otherwise highest-weight pending item
-    var solveChoice = choices.find(function (c) { return c.isFinal; })
-      || choices.slice().sort(function (a, b) { return b.weight - a.weight; })[0];
+    if (!st.otherScores || typeof st.otherScores !== 'object') st.otherScores = {};
+    if (!st.otherTouched || typeof st.otherTouched !== 'object') st.otherTouched = {};
 
-    // Default givenKey (A): Pending recovery if present, else another non-final pending item (e.g. Informe)
-    var others = choices.filter(function (c) { return c.key !== solveChoice.key; });
-    var givenChoice = others.find(function (c) { return c.isRecu; }) || others[0];
+    // Remove keys that are no longer among eligible choices
+    var validSet = {};
+    choices.forEach(function (c) { validSet[c.key] = true; });
+    Object.keys(st.otherScores).forEach(function (k) {
+      if (!validSet[k]) {
+        delete st.otherScores[k];
+        delete st.otherTouched[k];
+      }
+    });
 
-    var st = {
-      givenKey: givenChoice.key,
-      solveKey: solveChoice.key,
-      givenScore: 7.0
-    };
-    conditionalState[subId] = st;
+    // Keep untouched extra items synced to Simulator or their expected (I) score
+    choices.forEach(function (c) {
+      if (c.key === st.givenKey || c.key === st.solveKey) return;
+      if (!st.otherTouched[c.key]) {
+        if (subSim && Engine.isNum(subSim[c.key])) {
+          st.otherScores[c.key] = Engine.clamp(subSim[c.key], 0, 10);
+        } else if (c.isExpected && Engine.isNum(c.baseScore)) {
+          st.otherScores[c.key] = Engine.clamp(c.baseScore, 0, 10);
+        } else {
+          st.otherScores[c.key] = null;
+        }
+      }
+    });
+
     return st;
+  }
+
+  function renderCondChoiceTags(c) {
+    var html = '';
+    if (c.isFinal) html += '<span class="cond-tag cond-tag-final">FINAL</span>';
+    if (c.isExpected) html += '<span class="cond-tag cond-tag-exp" title="Nota prevista (marcada con I)"><i>I</i> ' + fmt(c.baseScore, 1) + '</span>';
+    else if (c.isRecu) html += '<span class="cond-tag cond-tag-recu">Recu</span>';
+    else html += '<span class="cond-tag cond-tag-pend">Pend.</span>';
+    if (c.weight) html += '<span class="cond-tag cond-tag-weight">' + c.weight + '%</span>';
+    return html;
+  }
+
+  function formatCondOptionText(c) {
+    var base = c.parentLabel ? (c.parentLabel + ' › ' + c.shortLabel) : c.shortLabel;
+    var parts = [base];
+    if (c.weight) parts.push('(' + c.weight + '%)');
+    if (c.isFinal) parts.push('· FINAL');
+    if (c.isExpected) parts.push('· I prev. ' + fmt(c.baseScore, 1));
+    else if (!c.isRecu) parts.push('· Pend.');
+    return parts.join(' ');
   }
 
   function renderConditionalPanel(sr, choices, subSim, fc, passG, compG) {
     var sub = sr.subject;
-    var st = ensureConditionalState(sub.id, choices);
+    var st = ensureConditionalState(sub.id, choices, subSim);
     var givenChoice = choices.find(function (c) { return c.key === st.givenKey; }) || choices[0];
     var solveChoice = choices.find(function (c) { return c.key === st.solveKey; }) || choices[1];
+    var otherChoices = choices.filter(function (c) { return c.key !== st.givenKey && c.key !== st.solveKey; });
 
     function buildBaseOvFor(givenVal) {
       var ov = Object.assign({}, draftGrades[sub.id] || {});
       Object.keys(subSim || {}).forEach(function (k) {
         if (k !== st.givenKey && k !== st.solveKey) ov[k] = subSim[k];
+      });
+      // Apply every extra evaluation's simulated value (number or explicit null = pending)
+      otherChoices.forEach(function (oc) {
+        var v = st.otherScores[oc.key];
+        ov[oc.key] = Engine.isNum(v) ? v : null;
       });
       ov[st.givenKey] = givenVal;
       delete ov[st.solveKey];
@@ -1815,79 +1966,229 @@
     var optsA = '';
     var optsB = '';
     choices.forEach(function (c) {
-      var txt = c.shortLabel + (c.weight ? ' (' + c.weight + '%)' : '');
+      var txt = formatCondOptionText(c);
       optsA += '<option value="' + esc(c.key) + '" ' + (c.key === st.givenKey ? 'selected' : '') + '>' + esc(txt) + '</option>';
       optsB += '<option value="' + esc(c.key) + '" ' + (c.key === st.solveKey ? 'selected' : '') + '>' + esc(txt) + '</option>';
     });
+
+    // Quick preset chips for Item A (including Expected I chip if applicable!)
+    var presetVals = [4, 5, 6, 7, 8, 9, 10];
+    var presetsHtml = '';
+    if (givenChoice.isExpected && Engine.isNum(givenChoice.baseScore)) {
+      var expActive = Math.abs(st.givenScore - givenChoice.baseScore) < 0.05;
+      presetsHtml +=
+        '<button type="button" class="cond-chip cond-chip-exp ' + (expActive ? 'active' : '') + '" data-cond-step="' + givenChoice.baseScore + '" data-cond-sub="' + esc(sub.id) + '" title="Usar tu nota prevista actual">' +
+          '<i>I</i> Prevista (' + fmt(givenChoice.baseScore, 1) + ')' +
+        '</button>';
+    }
+    for (var pi = 0; pi < presetVals.length; pi++) {
+      var pv = presetVals[pi];
+      var pAct = Math.abs(st.givenScore - pv) < 0.05;
+      presetsHtml +=
+        '<button type="button" class="cond-chip ' + (pAct ? 'active' : '') + '" data-cond-step="' + pv + '" data-cond-sub="' + esc(sub.id) + '">' + pv + '</button>';
+    }
+
+    // Extra evaluations block (shown automatically when there are 3+ pending/expected/recu items)
+    var othersHtml = '';
+    var fixedExtrasList = [];
+    if (otherChoices.length > 0) {
+      var anyOtherTouched = false;
+      var otherRowsHtml = '';
+
+      otherChoices.forEach(function (oc) {
+        var val = st.otherScores[oc.key];
+        var hasVal = Engine.isNum(val);
+        if (hasVal) {
+          fixedExtrasList.push('<strong>' + esc(oc.displayName) + ' = ' + fmt(val, 1) + '</strong>');
+        }
+        var defVal = (oc.isExpected && Engine.isNum(oc.baseScore)) ? oc.baseScore : null;
+        if (st.otherTouched[oc.key] && (hasVal !== (defVal !== null) || (hasVal && defVal !== null && Math.abs(val - defVal) > 0.01))) {
+          anyOtherTouched = true;
+        }
+        var tint = hasVal ? gradeTintClass(val) : '';
+        var sliderVal = hasVal ? val : (oc.isExpected && Engine.isNum(oc.baseScore) ? oc.baseScore : 5);
+
+        otherRowsHtml +=
+          '<div class="cond-other-row ' + (hasVal ? 'is-fixed' : 'is-pending') + '">' +
+            '<div class="cond-other-info">' +
+              '<span class="cond-other-name">' +
+                (oc.parentLabel && oc.displayName === oc.shortLabel ? '<span class="cond-other-parent">' + esc(oc.parentLabel) + ' › </span>' : '') +
+                esc(oc.displayName) +
+              '</span>' +
+              '<div class="cond-tag-row">' + renderCondChoiceTags(oc) + '</div>' +
+            '</div>' +
+            '<div class="cond-other-controls">' +
+              '<input type="range" class="sim-range cond-other-slider ' + (hasVal ? '' : 'is-unset') + '" min="0" max="10" step="0.5" value="' + sliderVal + '" data-cond-other-slider="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" title="Desliza para fijar una nota simulada en ' + esc(oc.displayName) + '" />' +
+              '<input type="text" inputmode="decimal" class="cond-other-num num ' + tint + '" value="' + (hasVal ? fmt(val, 1) : '') + '" placeholder="Pend." data-cond-other-num="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" aria-label="Nota simulada en ' + esc(oc.displayName) + '" />' +
+              (hasVal
+                ? '<button type="button" class="cond-other-action-btn" data-cond-other-clear="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" title="Dejar como pendiente (vacío)">✕</button>'
+                : (oc.isExpected && Engine.isNum(oc.baseScore)
+                  ? '<button type="button" class="cond-other-restore-btn" data-cond-other-restore="' + esc(sub.id) + '" data-cond-other-key="' + esc(oc.key) + '" data-cond-restore-val="' + oc.baseScore + '" title="Restaurar nota prevista (' + fmt(oc.baseScore, 1) + ')"><i>I</i> ' + fmt(oc.baseScore, 1) + '</button>'
+                  : '<span class="cond-other-action-spacer"></span>')) +
+            '</div>' +
+          '</div>';
+      });
+
+      var fixedCount = fixedExtrasList.length;
+      var statusLabel = fixedCount === 0
+        ? 'sin fijar (pendientes)'
+        : (fixedCount === otherChoices.length
+          ? (fixedCount === 1 ? '1 fijada' : fixedCount + ' fijadas')
+          : (fixedCount + ' de ' + otherChoices.length + ' fijadas'));
+
+      othersHtml =
+        '<div class="cond-others-box">' +
+          '<div class="cond-others-head">' +
+            '<div class="cond-others-title">' +
+              '<span>📌 Otras notas en juego</span>' +
+              '<span class="cond-others-pill">' + esc(statusLabel) + '</span>' +
+            '</div>' +
+            (anyOtherTouched
+              ? '<button type="button" class="cond-mini-btn" data-cond-others-reset="' + esc(sub.id) + '" title="Restaurar las demás notas a sus previstas / pendientes">↺ Por defecto</button>'
+              : '') +
+          '</div>' +
+          '<div class="cond-others-hint">Fija una nota a las demás evaluaciones para incluirlas en el cálculo (vacío = pendiente).</div>' +
+          '<div class="cond-others-list">' + otherRowsHtml + '</div>' +
+        '</div>';
+    }
+
+    // Dynamic natural-language summary of the exact scenario being evaluated
+    var extrasSummaryHtml = '';
+    if (fixedExtrasList.length > 0) {
+      extrasSummaryHtml = ' <span class="cond-sentence-extras">con ' + fixedExtrasList.join(', ') + '</span>';
+    } else if (otherChoices.length > 0) {
+      extrasSummaryHtml = ' <span class="cond-sentence-extras">(resto pendientes)</span>';
+    }
+
+    var sentenceBannerHtml =
+      '<div class="cond-sentence-banner">' +
+        'Si sacas <strong class="num cond-hl-score">' + fmt(st.givenScore, 1) + '</strong> en <strong>' + esc(givenChoice.displayName) + '</strong>' +
+        extrasSummaryHtml +
+        ' <span class="cond-arrow">→</span> en <strong>' + esc(solveChoice.displayName) + '</strong> necesitas:' +
+      '</div>';
+
+    // Insight strip when Item B (solveChoice) ALREADY has an expected (I) grade!
+    var solveExpectedInsightHtml = '';
+    if (solveChoice.isExpected && Engine.isNum(solveChoice.baseScore)) {
+      var expB = solveChoice.baseScore;
+      if (cReqPass.status === 'achieved') {
+        solveExpectedInsightHtml =
+          '<div class="cond-expected-insight good">✨ Con este escenario ya apruebas incluso con un 0 en <strong>' + esc(solveChoice.displayName) + '</strong> (tu prevista <i>I</i>: <strong class="num">' + fmt(expB, 1) + '</strong>).</div>';
+      } else if (cReqPass.status === 'impossible') {
+        solveExpectedInsightHtml =
+          '<div class="cond-expected-insight warn">⚠️ Con este escenario no llegas al ' + passG.toFixed(1) + ' ni con un 10 en <strong>' + esc(solveChoice.displayName) + '</strong> (máx. <strong class="num">' + fmt(cReqPass.maxGrade, 2) + '</strong>).</div>';
+      } else {
+        var deltaB = expB - cReqPass.required;
+        if (deltaB >= -1e-6) {
+          solveExpectedInsightHtml =
+            '<div class="cond-expected-insight good">✅ Tu prevista <i>I</i> en <strong>' + esc(solveChoice.displayName) + '</strong> (<strong class="num">' + fmt(expB, 1) + '</strong>) alcanza el <strong class="num">' + fmtReq(cReqPass.required, sub) + '</strong> necesario <span class="num">(+' + fmt(Math.max(0, deltaB), 2) + ')</span>.</div>';
+        } else {
+          solveExpectedInsightHtml =
+            '<div class="cond-expected-insight warn">📉 Tu prevista <i>I</i> en <strong>' + esc(solveChoice.displayName) + '</strong> (<strong class="num">' + fmt(expB, 1) + '</strong>) queda a <strong class="num">' + fmt(-deltaB, 2) + ' pts</strong> del <strong class="num">' + fmtReq(cReqPass.required, sub) + '</strong> para aprobar.</div>';
+        }
+      }
+    }
 
     // Build 0..10 scenario matrix (0, 2, 4, 5, 6, 7, 8, 9, 10)
     var steps = [0, 2, 4, 5, 6, 7, 8, 9, 10];
     var headCols = '';
     var passCols = '';
     var compCols = '';
+    var customCols = '';
 
     for (var i = 0; i < steps.length; i++) {
       var gv = steps[i];
       var stepOv = buildBaseOvFor(gv);
       var sPass = Engine.solveRequiredScore(sub, [st.solveKey], passG, stepOv);
       var sComp = Engine.solveRequiredScore(sub, [st.solveKey], compG, stepOv);
+      var sCust = showCustomTarget ? Engine.solveRequiredScore(sub, [st.solveKey], customTargetGrade, stepOv) : null;
       var isAct = Math.abs(st.givenScore - gv) < 0.05;
+      var colCls = isAct ? ' cond-col-active' : '';
 
-      headCols += '<th><button type="button" class="cond-step-btn ' + (isAct ? 'active' : '') + '" data-cond-step="' + gv + '" data-cond-sub="' + esc(sub.id) + '">' + gv + '</button></th>';
+      headCols += '<th class="' + colCls.trim() + '"><button type="button" class="cond-step-btn ' + (isAct ? 'active' : '') + '" data-cond-step="' + gv + '" data-cond-sub="' + esc(sub.id) + '">' + gv + '</button></th>';
 
       var pHex = resolveFinalsHex(sPass, 'pass', false, fc);
       var cHex = resolveFinalsHex(sComp, 'comp', sPass.status === 'achieved', fc);
       var pText = sPass.status === 'achieved' ? '✓' : (sPass.status === 'impossible' ? '>10' : fmtReq(sPass.required, sub));
       var cText = (sPass.status === 'achieved' || sComp.status === 'achieved') ? '✓' : (sComp.status === 'impossible' ? '>10' : fmtReq(sComp.required, sub));
 
-      passCols += '<td class="cond-cell-clickable" data-cond-step="' + gv + '" data-cond-sub="' + esc(sub.id) + '" style="' + pillStyleFromHex(pHex) + '" title="Si sacas ' + gv + ' en ' + esc(givenChoice.shortLabel) + ' → necesitas ' + pText + ' en ' + esc(solveChoice.shortLabel) + ' para aprobar">' + pText + '</td>';
-      compCols += '<td class="cond-cell-clickable" data-cond-step="' + gv + '" data-cond-sub="' + esc(sub.id) + '" style="' + pillStyleFromHex(cHex) + '" title="Si sacas ' + gv + ' en ' + esc(givenChoice.shortLabel) + ' → necesitas ' + cText + ' en ' + esc(solveChoice.shortLabel) + ' para compensar">' + cText + '</td>';
+      passCols += '<td class="cond-cell-clickable' + colCls + '" data-cond-step="' + gv + '" data-cond-sub="' + esc(sub.id) + '" style="' + pillStyleFromHex(pHex) + '" title="Si sacas ' + gv + ' en ' + esc(givenChoice.displayName) + ' → necesitas ' + pText + ' en ' + esc(solveChoice.displayName) + ' para aprobar">' + pText + '</td>';
+      compCols += '<td class="cond-cell-clickable' + colCls + '" data-cond-step="' + gv + '" data-cond-sub="' + esc(sub.id) + '" style="' + pillStyleFromHex(cHex) + '" title="Si sacas ' + gv + ' en ' + esc(givenChoice.displayName) + ' → necesitas ' + cText + ' en ' + esc(solveChoice.displayName) + ' para compensar">' + cText + '</td>';
+
+      if (showCustomTarget && sCust) {
+        var uHex = resolveFinalsHex(sCust, 'custom', false, fc);
+        var uText = sCust.status === 'achieved' ? '✓' : (sCust.status === 'impossible' ? '>10' : fmtReq(sCust.required, sub));
+        customCols += '<td class="cond-cell-clickable' + colCls + '" data-cond-step="' + gv + '" data-cond-sub="' + esc(sub.id) + '" style="' + pillStyleFromHex(uHex) + '" title="Si sacas ' + gv + ' en ' + esc(givenChoice.displayName) + ' → necesitas ' + uText + ' en ' + esc(solveChoice.displayName) + ' para llegar a ' + customTargetGrade.toFixed(1) + '">' + uText + '</td>';
+      }
     }
 
     var applySolveVal = cReqPass.status === 'achieved' ? 0 : (cReqPass.status === 'needed' ? Math.round(cReqPass.required * 100) / 100 : 10);
+    var givenTint = gradeTintClass(st.givenScore);
 
     return (
       '<div class="cond-panel">' +
         '<div class="cond-pair-row">' +
-          '<div class="cond-field">' +
-            '<label>Si saco en:</label>' +
-            '<select class="form-control" style="padding:4px 7px;font-size:0.76rem;" data-cond-given-sel="' + esc(sub.id) + '">' + optsA + '</select>' +
+          '<div class="cond-role-box role-given">' +
+            '<div class="cond-role-head">' +
+              '<span class="cond-step-badge">1</span>' +
+              '<span class="cond-role-title">Si saco en</span>' +
+              '<div class="cond-tag-row">' + renderCondChoiceTags(givenChoice) + '</div>' +
+            '</div>' +
+            '<select class="form-control cond-select" data-cond-given-sel="' + esc(sub.id) + '">' + optsA + '</select>' +
           '</div>' +
-          '<button type="button" class="cond-swap-btn" data-cond-swap="' + esc(sub.id) + '" title="Invertir (ver al revés)">⇄</button>' +
-          '<div class="cond-field">' +
-            '<label>Necesito en:</label>' +
-            '<select class="form-control" style="padding:4px 7px;font-size:0.76rem;" data-cond-solve-sel="' + esc(sub.id) + '">' + optsB + '</select>' +
+          '<button type="button" class="cond-swap-btn" data-cond-swap="' + esc(sub.id) + '" title="Invertir: cambiar cuál supones y cuál calculas">⇄</button>' +
+          '<div class="cond-role-box role-solve">' +
+            '<div class="cond-role-head">' +
+              '<span class="cond-step-badge solve">2</span>' +
+              '<span class="cond-role-title">Necesito en</span>' +
+              '<div class="cond-tag-row">' + renderCondChoiceTags(solveChoice) + '</div>' +
+            '</div>' +
+            '<select class="form-control cond-select" data-cond-solve-sel="' + esc(sub.id) + '">' + optsB + '</select>' +
           '</div>' +
         '</div>' +
 
-        '<div class="sim-row">' +
-          '<div class="sim-row-head">' +
-            '<span>Si saco en <strong>' + esc(givenChoice.shortLabel) + '</strong>:</span>' +
-            '<span class="badge badge-bonus num" style="font-size:0.78rem;">' + fmt(st.givenScore, 1) + '</span>' +
+        '<div class="cond-given-control">' +
+          '<div class="cond-given-head">' +
+            '<span class="cond-given-label">Supón que en <strong>' + esc(givenChoice.displayName) + '</strong> sacas:</span>' +
+            '<div class="cond-num-wrap">' +
+              '<input type="text" inputmode="decimal" class="cond-num-input num ' + givenTint + '" value="' + fmt(st.givenScore, 1) + '" data-cond-num="' + esc(sub.id) + '" aria-label="Nota supuesta en ' + esc(givenChoice.displayName) + '" />' +
+              '<span class="cond-num-unit">/ 10</span>' +
+            '</div>' +
           '</div>' +
           '<input type="range" class="sim-range" min="0" max="10" step="0.1" value="' + st.givenScore + '" data-cond-slider="' + esc(sub.id) + '" />' +
+          '<div class="cond-presets-row">' + presetsHtml + '</div>' +
         '</div>' +
 
-        '<div style="font-size:0.73rem;color:var(--text-secondary);font-weight:600;margin-bottom:-4px;">Entonces en <strong style="color:var(--text-primary);">' + esc(solveChoice.shortLabel) + '</strong> necesitas:</div>' +
+        othersHtml +
 
-        '<div class="cond-results-row ' + (showCustomTarget ? 'three-cols' : '') + '">' +
-          renderTargetBox('Para ' + compG.toFixed(1), cReqComp, 'comp', cReqPass.status === 'achieved', fc, sub) +
-          renderTargetBox('Para ' + passG.toFixed(1), cReqPass, 'pass', false, fc, sub) +
-          (showCustomTarget ? renderTargetBox('Para ' + customTargetGrade.toFixed(1), cReqCustom, 'custom', false, fc, sub) : '') +
+        '<div class="cond-result-section">' +
+          sentenceBannerHtml +
+          '<div class="cond-results-row ' + (showCustomTarget ? 'three-cols' : '') + '">' +
+            renderTargetBox('Compensar (' + compG.toFixed(1) + ')', cReqComp, 'comp', cReqPass.status === 'achieved', fc, sub) +
+            renderTargetBox('Aprobar (' + passG.toFixed(1) + ')', cReqPass, 'pass', false, fc, sub) +
+            (showCustomTarget ? renderTargetBox('Objetivo (' + customTargetGrade.toFixed(1) + ')', cReqCustom, 'custom', false, fc, sub) : '') +
+          '</div>' +
+          solveExpectedInsightHtml +
         '</div>' +
 
-        '<div class="cond-matrix-wrap">' +
-          '<table class="cond-matrix">' +
-            '<thead><tr><th style="text-align:left;padding-left:7px;">Si ' + esc(givenChoice.shortLabel.slice(0, 12)) + '</th>' + headCols + '</tr></thead>' +
-            '<tbody>' +
-              '<tr><td class="cond-row-label">Para ' + passG.toFixed(0) + '</td>' + passCols + '</tr>' +
-              '<tr><td class="cond-row-label">Para ' + compG.toFixed(0) + '</td>' + compCols + '</tr>' +
-            '</tbody>' +
-          '</table>' +
+        '<div class="cond-matrix-section">' +
+          '<div class="cond-matrix-caption">📊 Escenarios rápidos · pulsa una nota de <strong>' + esc(givenChoice.displayName) + '</strong> para probarla:</div>' +
+          '<div class="cond-matrix-wrap">' +
+            '<table class="cond-matrix">' +
+              '<thead><tr><th class="cond-th-corner">Si ' + esc(givenChoice.displayName.slice(0, 12)) + '</th>' + headCols + '</tr></thead>' +
+              '<tbody>' +
+                '<tr><td class="cond-row-label">Aprobar (' + passG.toFixed(0) + ')</td>' + passCols + '</tr>' +
+                '<tr><td class="cond-row-label">Comp. (' + compG.toFixed(0) + ')</td>' + compCols + '</tr>' +
+                (showCustomTarget ? '<tr><td class="cond-row-label">Obj. (' + customTargetGrade.toFixed(1) + ')</td>' + customCols + '</tr>' : '') +
+              '</tbody>' +
+            '</table>' +
+          '</div>' +
         '</div>' +
 
-        '<div style="display:flex;justify-content:flex-end;">' +
-          '<button type="button" class="btn btn-xs btn-secondary" data-cond-to-sim="' + esc(sub.id) + '" data-cond-a="' + esc(st.givenKey) + '" data-cond-av="' + st.givenScore + '" data-cond-b="' + esc(st.solveKey) + '" data-cond-bv="' + applySolveVal + '" title="Enviar esta combinación al Simulador para ver cómo queda tu media global">Probar esta combinación en Simulador →</button>' +
+        '<div class="cond-footer-bar">' +
+          '<button type="button" class="btn btn-xs btn-primary cond-sim-handoff-btn" data-cond-to-sim="' + esc(sub.id) + '" data-cond-bv="' + applySolveVal + '" title="Cargar esta combinación completa en el Simulador para ver su efecto en tu media global y créditos">' +
+            '🧪 Cargar escenario en Simulador →' +
+          '</button>' +
         '</div>' +
       '</div>'
     );
@@ -1953,12 +2254,18 @@
           esc(r.label) + (r.node.weight ? ' (' + r.node.weight + '%)' : '') + ' · Pend.' +
         '</option>';
     }
+    var nodeMeta = sr.eval.nodeMeta || {};
     for (var i = 0; i < leaves.length; i++) {
       var l = leaves[i];
-      var isPend = !Engine.isNum(l.node.score) && !(l.node.hasRecovery && Engine.isNum(l.node.recoveryScore));
+      var meta = nodeMeta[l.node.id];
+      var isExp = Boolean(meta && meta.isExpected);
+      var isPend = !Engine.isNum(l.node.score) && !(l.node.hasRecovery && Engine.isNum(l.node.recoveryScore)) && !(meta && Engine.isNum(meta.rawScore));
+      var suffix = isPend
+        ? ' · Pend.'
+        : (isExp ? (' · Prev. ' + fmt(meta.rawScore, 1) + ' (I)') : (' · ' + (meta && Engine.isNum(meta.rawScore) ? meta.rawScore : l.node.score)));
       opts +=
         '<option value="' + esc(l.node.id) + '" ' + (sel === l.node.id ? 'selected' : '') + '>' +
-          esc(l.label) + (l.node.weight ? ' (' + l.node.weight + '%)' : '') + (isPend ? ' · Pend.' : ' · ' + l.node.score) +
+          esc(l.label) + (l.node.weight ? ' (' + l.node.weight + '%)' : '') + suffix +
         '</option>';
     }
     return opts;
@@ -2408,7 +2715,11 @@
       if (wa !== wb) {
         return sortMode === 'desc' ? (wb - wa) : (wa - wb);
       }
-      // On ties, keep regular items before bonus items
+      // On equal weight, put items tagged FINAL strictly ahead of any non-final item
+      if (Boolean(a.isFinal) !== Boolean(b.isFinal)) {
+        return a.isFinal ? -1 : 1;
+      }
+      // On remaining ties, keep regular items before bonus items
       if (Boolean(a.isBonus) !== Boolean(b.isBonus)) {
         return a.isBonus ? 1 : -1;
       }
@@ -2791,12 +3102,32 @@
         var nid = slider.getAttribute('data-sim-node');
         if (!simOverrides[sid]) simOverrides[sid] = {};
         simOverrides[sid][nid] = parseFloat(slider.value);
-        var focusSelector = '[data-sim-sub="' + sid + '"][data-sim-node="' + nid + '"]';
+        var focusSelector = '[data-sim-sub="' + safeCssAttrVal(sid) + '"][data-sim-node="' + safeCssAttrVal(nid) + '"]';
         render();
         var el = document.querySelector(focusSelector);
         if (el) el.focus();
       });
     });
+
+    // Helper: pick sensible score when switching conditional Item A
+    function adoptScoreForGivenKey(sid, st, key) {
+      if (st.otherScores && Engine.isNum(st.otherScores[key])) {
+        st.givenScore = Engine.clamp(st.otherScores[key], 0, 10);
+        return;
+      }
+      var found = findSubjectById(sid);
+      if (!found) return;
+      var subDraft = draftGrades[sid] || {};
+      var ref = Engine.findNodeRef(found.subject.items, key);
+      if (ref && ref.node) {
+        var expKey = key + '__exp';
+        var isExp = Object.prototype.hasOwnProperty.call(subDraft, expKey) ? Boolean(subDraft[expKey]) : Boolean(ref.node.isExpected);
+        var raw = Object.prototype.hasOwnProperty.call(subDraft, key) ? subDraft[key] : ref.node.score;
+        if (isExp && Engine.isNum(raw)) {
+          st.givenScore = Engine.clamp(raw, 0, 10);
+        }
+      }
+    }
 
     // Conditional grade tab & controls
     document.querySelectorAll('[data-card-tab]').forEach(function (btn) {
@@ -2816,6 +3147,7 @@
           st.solveKey = st.givenKey;
         }
         st.givenKey = nextGiven;
+        adoptScoreForGivenKey(sid, st, nextGiven);
         render();
       });
     });
@@ -2828,6 +3160,7 @@
         var nextSolve = sel.value;
         if (nextSolve === st.givenKey) {
           st.givenKey = st.solveKey;
+          adoptScoreForGivenKey(sid, st, st.givenKey);
         }
         st.solveKey = nextSolve;
         render();
@@ -2842,6 +3175,7 @@
         var tmp = st.givenKey;
         st.givenKey = st.solveKey;
         st.solveKey = tmp;
+        adoptScoreForGivenKey(sid, st, st.givenKey);
         render();
       });
     });
@@ -2852,8 +3186,28 @@
         if (!conditionalState[sid]) return;
         conditionalState[sid].givenScore = parseFloat(slider.value);
         render();
-        var el = document.querySelector('[data-cond-slider="' + sid + '"]');
+        var el = document.querySelector('[data-cond-slider="' + safeCssAttrVal(sid) + '"]');
         if (el) el.focus();
+      });
+    });
+
+    document.querySelectorAll('[data-cond-num]').forEach(function (inp) {
+      var commitNum = function () {
+        var sid = inp.getAttribute('data-cond-num');
+        var st = conditionalState[sid];
+        if (!st) return;
+        var v = parseDecimal(inp.value);
+        if (Engine.isNum(v)) {
+          st.givenScore = Math.round(Engine.clamp(v, 0, 10) * 100) / 100;
+        }
+        render();
+      };
+      inp.addEventListener('change', commitNum);
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitNum();
+        }
       });
     });
 
@@ -2862,7 +3216,94 @@
         var sid = el.getAttribute('data-cond-sub');
         var val = parseFloat(el.getAttribute('data-cond-step'));
         if (!conditionalState[sid] || isNaN(val)) return;
-        conditionalState[sid].givenScore = val;
+        conditionalState[sid].givenScore = Engine.clamp(val, 0, 10);
+        render();
+      });
+    });
+
+    // Extra evaluations controls (when subject has 3+ pending / expected / recovery items)
+    document.querySelectorAll('[data-cond-other-slider]').forEach(function (slider) {
+      slider.addEventListener('input', function () {
+        var sid = slider.getAttribute('data-cond-other-slider');
+        var okey = slider.getAttribute('data-cond-other-key');
+        var st = conditionalState[sid];
+        if (!st) return;
+        if (!st.otherScores) st.otherScores = {};
+        if (!st.otherTouched) st.otherTouched = {};
+        st.otherScores[okey] = parseFloat(slider.value);
+        st.otherTouched[okey] = true;
+        render();
+        var el = document.querySelector('[data-cond-other-slider="' + safeCssAttrVal(sid) + '"][data-cond-other-key="' + safeCssAttrVal(okey) + '"]');
+        if (el) el.focus();
+      });
+    });
+
+    document.querySelectorAll('[data-cond-other-num]').forEach(function (inp) {
+      var commitOther = function () {
+        var sid = inp.getAttribute('data-cond-other-num');
+        var okey = inp.getAttribute('data-cond-other-key');
+        var st = conditionalState[sid];
+        if (!st) return;
+        if (!st.otherScores) st.otherScores = {};
+        if (!st.otherTouched) st.otherTouched = {};
+        var raw = String(inp.value || '').trim();
+        if (raw === '') {
+          st.otherScores[okey] = null;
+          st.otherTouched[okey] = true;
+        } else {
+          var v = parseDecimal(raw);
+          if (Engine.isNum(v)) {
+            st.otherScores[okey] = Math.round(Engine.clamp(v, 0, 10) * 100) / 100;
+            st.otherTouched[okey] = true;
+          }
+        }
+        render();
+      };
+      inp.addEventListener('change', commitOther);
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitOther();
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-cond-other-clear]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var sid = btn.getAttribute('data-cond-other-clear');
+        var okey = btn.getAttribute('data-cond-other-key');
+        var st = conditionalState[sid];
+        if (!st) return;
+        if (!st.otherScores) st.otherScores = {};
+        if (!st.otherTouched) st.otherTouched = {};
+        st.otherScores[okey] = null;
+        st.otherTouched[okey] = true;
+        render();
+      });
+    });
+
+    document.querySelectorAll('[data-cond-other-restore]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var sid = btn.getAttribute('data-cond-other-restore');
+        var okey = btn.getAttribute('data-cond-other-key');
+        var val = parseFloat(btn.getAttribute('data-cond-restore-val'));
+        var st = conditionalState[sid];
+        if (!st || isNaN(val)) return;
+        if (!st.otherScores) st.otherScores = {};
+        if (!st.otherTouched) st.otherTouched = {};
+        st.otherScores[okey] = Engine.clamp(val, 0, 10);
+        delete st.otherTouched[okey];
+        render();
+      });
+    });
+
+    document.querySelectorAll('[data-cond-others-reset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var sid = btn.getAttribute('data-cond-others-reset');
+        var st = conditionalState[sid];
+        if (!st) return;
+        st.otherScores = {};
+        st.otherTouched = {};
         render();
       });
     });
@@ -2870,16 +3311,32 @@
     document.querySelectorAll('[data-cond-to-sim]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var sid = btn.getAttribute('data-cond-to-sim');
-        var aKey = btn.getAttribute('data-cond-a');
-        var aVal = parseFloat(btn.getAttribute('data-cond-a' + 'v'));
-        var bKey = btn.getAttribute('data-cond-b');
-        var bVal = parseFloat(btn.getAttribute('data-cond-b' + 'v'));
+        var bVal = parseFloat(btn.getAttribute('data-cond-bv'));
+        var st = conditionalState[sid];
+        if (!st) return;
         if (!simOverrides[sid]) simOverrides[sid] = {};
-        if (!isNaN(aVal)) simOverrides[sid][aKey] = aVal;
-        if (!isNaN(bVal)) simOverrides[sid][bKey] = bVal;
+        var count = 0;
+        if (Engine.isNum(st.givenScore)) {
+          simOverrides[sid][st.givenKey] = st.givenScore;
+          count++;
+        }
+        if (!isNaN(bVal)) {
+          simOverrides[sid][st.solveKey] = bVal;
+          count++;
+        }
+        Object.keys(st.otherScores || {}).forEach(function (okey) {
+          if (okey === st.givenKey || okey === st.solveKey) return;
+          var ov = st.otherScores[okey];
+          if (Engine.isNum(ov)) {
+            simOverrides[sid][okey] = ov;
+            count++;
+          } else if (Object.prototype.hasOwnProperty.call(simOverrides[sid], okey)) {
+            delete simOverrides[sid][okey];
+          }
+        });
         finalsCardTab[sid] = 'sim';
         render();
-        showToast('Combinación cargada en el Simulador', 'success');
+        showToast('Escenario cargado en el Simulador (' + count + (count === 1 ? ' nota' : ' notas') + ')', 'success');
       });
     });
 
@@ -2907,15 +3364,21 @@
           }
           var map = simOverrides[sid];
           Object.keys(map).forEach(function (key) {
+            if (!Engine.isNum(map[key])) return;
             var isRecu = key.slice(-6) === '__recu';
             var nid = isRecu ? key.slice(0, -6) : key;
             var ref = Engine.findNodeRef(found.subject.items, nid);
             if (ref && ref.node) {
               var val = Math.round(map[key] * 100) / 100;
-              if (isRecu) ref.node.recoveryScore = val;
-              else ref.node.score = val;
+              if (isRecu) {
+                ref.node.recoveryScore = val;
+              } else {
+                ref.node.score = val;
+                ref.node.isExpected = false;
+              }
               if (draftGrades[sid]) {
                 delete draftGrades[sid][key];
+                delete draftGrades[sid][nid + '__exp'];
                 if (Object.keys(draftGrades[sid]).length === 0) delete draftGrades[sid];
               }
               appliedCount++;
