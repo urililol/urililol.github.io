@@ -129,6 +129,9 @@ html, body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 button, input, select, textarea { font-family: inherit; color: inherit; }
@@ -149,7 +152,7 @@ body[data-mode="normal"] .edit-only-control {
 /* ==========================================================================
    App Shell & Sidebar
    ========================================================================== */
-.app-shell { display: flex; min-height: 100vh; }
+.app-shell { display: flex; min-height: 100vh; width: 100%; max-width: 100%; overflow-x: clip; }
 .mobile-header, .sidebar-backdrop { display: none; }
 
 .sidebar {
@@ -262,7 +265,7 @@ body[data-mode="edit"] .lock-text-group small {
   position: fixed;
   bottom: 18px;
   right: 22px;
-  z-index: 60;
+  z-index: 32;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -559,6 +562,9 @@ body[data-mode="edit"] .floating-lock-fab {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   padding: 18px 20px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .card-header {
@@ -580,7 +586,7 @@ body[data-mode="edit"] .floating-lock-fab {
   gap: 8px;
 }
 
-.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; width: 100%; max-width: 100%; }
 
 .kpi-card {
   background: var(--bg-surface);
@@ -591,6 +597,8 @@ body[data-mode="edit"] .floating-lock-fab {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .kpi-card.hero {
@@ -828,9 +836,10 @@ body[data-mode="edit"] .floating-lock-fab {
 /* ==========================================================================
    Global Dashboard Grid & Tables
    ========================================================================== */
-.dashboard-two-col { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; margin-bottom: 18px; align-items: start; }
-.charts-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; margin-bottom: 18px; }
-.global-table-wrap { overflow-x: auto; }
+.dashboard-two-col { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; margin-bottom: 18px; align-items: start; width: 100%; max-width: 100%; }
+.dashboard-two-col > *, .charts-grid > * { min-width: 0; max-width: 100%; }
+.charts-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; margin-bottom: 18px; width: 100%; max-width: 100%; }
+.global-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
 .data-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
 .data-table th {
@@ -889,7 +898,7 @@ body[data-mode="edit"] .floating-lock-fab {
 /* ==========================================================================
    Quarter View — Excel-Clear Compact Sheet Cards!
    ========================================================================== */
-.quarter-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+.quarter-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; width: 100%; max-width: 100%; }
 
 /* Gap-free 2-column Masonry Layout in Normal mode; single ordered column in Edit mode & mobile! */
 .subjects-masonry {
@@ -957,6 +966,9 @@ body[data-mode="edit"] .subjects-col,
   overflow: hidden;
   border-left: 5px solid var(--sub-color, var(--border-default));
   transition: box-shadow 0.15s ease;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .subject-card.has-diff-color {
@@ -1150,6 +1162,18 @@ body[data-mode="edit"] .grade-sheet-head {
   padding: 6px 16px;
   border-bottom: 1px solid var(--border-subtle);
   transition: background 0.12s ease;
+  min-width: 0;
+}
+
+.grade-row > * { min-width: 0; }
+
+.score-cell-controls {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
 }
 
 .grade-row:last-child { border-bottom: none; }
@@ -1221,8 +1245,10 @@ body[data-mode="edit"] .grade-row {
 /* Score Input — clean Excel cell look + subtle status tints! */
 .score-cell-input {
   width: 100%;
+  min-width: 0;
+  flex: 1 1 0;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 7px;
   border: 1px solid var(--border-default);
   background: var(--bg-input);
@@ -1252,6 +1278,8 @@ body[data-mode="edit"] .grade-row {
   border-color: var(--warning-border);
   font-size: 0.78rem;
   height: 28px;
+  flex: 0 0 48px;
+  width: 48px;
 }
 
 .score-computed-pill {
@@ -2013,17 +2041,18 @@ body[data-mode="edit"] .grade-row {
 }
 
 @media (max-width: 1060px) {
-  .kpi-grid, .quarter-strip { grid-template-columns: repeat(2, 1fr); }
-  .dashboard-two-col, .charts-grid { grid-template-columns: 1fr; }
+  .kpi-grid, .quarter-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-two-col, .charts-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 860px) {
-  .app-shell { flex-direction: column; }
+  .app-shell { flex-direction: column; width: 100%; max-width: 100%; }
   .mobile-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 14px;
+    width: 100%;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
     background: var(--bg-sidebar);
     border-bottom: 1px solid var(--border-subtle);
     position: sticky;
@@ -2031,7 +2060,7 @@ body[data-mode="edit"] .grade-row {
     z-index: 35;
   }
   .brand-compact { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 800; }
-  .brand-logo-sm { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 0.82rem; }
+  .brand-logo-sm { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 0.82rem; }
   .mobile-only { display: inline-flex; }
   .sidebar {
     position: fixed;
@@ -2040,38 +2069,53 @@ body[data-mode="edit"] .grade-row {
     bottom: 0;
     height: 100dvh;
     z-index: 45;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     transform: translateX(-100%);
     transition: transform 0.2s ease;
     box-shadow: var(--shadow-lg);
   }
   .sidebar.open { transform: translateX(0); }
   .sidebar-backdrop.open { display: block; position: fixed; inset: 0; background: rgba(10, 15, 29, 0.5); z-index: 38; }
-  .main-content { padding: 14px 12px 86px; }
+  .main-content {
+    width: 100%;
+    max-width: 100%;
+    padding: 14px 14px calc(86px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .kpi-grid, .quarter-strip, .progress-card, .dashboard-two-col, .charts-grid, .quarter-finals-section {
+    margin-bottom: 14px;
+  }
+  .dashboard-two-col, .charts-grid, .subjects-masonry, .subjects-col {
+    gap: 14px;
+  }
 
   .draft-bar {
     position: sticky;
     top: 52px;
     z-index: 30;
     padding: 10px 12px;
+    margin-bottom: 14px;
     box-shadow: var(--shadow-md);
   }
 
   .global-table-wrap,
   .cond-matrix-wrap {
+    width: 100%;
+    max-width: 100%;
     -webkit-overflow-scrolling: touch;
   }
 
   .floating-lock-fab {
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     right: 14px;
     padding: 8px 13px;
     font-size: 0.77rem;
   }
 
   .toast-container {
-    left: 12px;
-    right: 12px;
-    bottom: 64px;
+    left: 14px;
+    right: 14px;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 
   .toast {
@@ -2080,10 +2124,10 @@ body[data-mode="edit"] .grade-row {
   }
 
   body[data-mode="edit"] .grade-sheet-head { display: none; }
-  body[data-mode="edit"] .grade-row { grid-template-columns: 1fr 84px 104px; gap: 6px; padding: 8px 10px; }
+  body[data-mode="edit"] .grade-row { grid-template-columns: minmax(0, 1fr) 80px 104px; gap: 6px; padding: 8px 12px; }
   body[data-mode="edit"] .row-contrib-text { display: none; }
   body[data-mode="edit"] .node-actions { grid-column: 1 / -1; justify-content: flex-start; padding-top: 6px; border-top: 1px dashed var(--border-subtle); }
-  .finals-grid { grid-template-columns: 1fr; }
+  .finals-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 }
 
 @media (hover: none), (max-width: 768px) {
@@ -2091,60 +2135,66 @@ body[data-mode="edit"] .grade-row {
   .score-cell-input {
     font-size: 16px;
     height: 36px;
-    padding: 0 6px;
+    padding: 0 4px;
+    min-width: 44px;
   }
   .score-cell-input.is-recu {
-    font-size: 15px;
-    height: 34px;
+    font-size: 14px;
+    height: 36px;
+    flex: 0 0 42px;
+    width: 42px;
+    padding: 0 3px;
   }
   .score-computed-pill {
     height: 36px;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
+    padding: 0 6px;
   }
   .form-control {
     font-size: 16px;
   }
   .expected-toggle-btn {
     opacity: 0.78;
-    width: 28px;
+    width: 26px;
     height: 28px;
-    font-size: 0.88rem;
+    font-size: 0.85rem;
     border-color: var(--border-default);
     background: var(--bg-surface);
   }
   .node-reset-btn {
-    width: 28px;
+    width: 26px;
     height: 28px;
-    font-size: 0.88rem;
+    font-size: 0.85rem;
   }
 }
 
 @media (max-width: 620px) {
   .page-header { gap: 10px; margin-bottom: 14px; }
-  .page-title-group h1 { font-size: 1.28rem; gap: 7px; }
+  .page-title-group h1 { font-size: 1.3rem; gap: 7px; }
   .page-subtitle { font-size: 0.8rem; }
-  .page-actions { width: 100%; gap: 6px; }
-  .card { padding: 14px 12px; }
+  .page-actions { width: 100%; gap: 7px; }
+  .card { padding: 14px; }
+  .card-header { margin-bottom: 12px; }
 
-  /* Compact, zero-overflow Grade Sheet on phones */
-  .subject-header { padding: 10px 12px; gap: 8px; }
+  /* Consistent edge-to-edge, zero-overflow Grade Sheet on phones */
+  .subject-header { padding: 11px 12px; gap: 8px; }
   .subject-header-left { gap: 7px; }
   .subject-name { font-size: 0.96rem; }
   .subject-grade-val { font-size: 1.18rem; }
-  .subject-finals-strip { padding: 8px 12px; font-size: 0.75rem; }
+  .subject-finals-strip { padding: 9px 12px; font-size: 0.75rem; }
 
   .grade-sheet-head {
-    grid-template-columns: minmax(0, 1fr) 46px 114px 46px;
-    gap: 5px;
-    padding: 6px 10px;
+    grid-template-columns: minmax(0, 1fr) 44px 122px 44px;
+    gap: 6px;
+    padding: 6px 12px;
     font-size: 0.65rem;
   }
   .grade-row {
-    grid-template-columns: minmax(0, 1fr) 46px 114px 46px;
-    gap: 5px;
-    padding: 7px 10px;
+    grid-template-columns: minmax(0, 1fr) 44px 122px 44px;
+    gap: 6px;
+    padding: 8px 12px;
   }
-  .grade-row.depth-1 { padding-left: 18px; }
+  .grade-row.depth-1 { padding-left: 20px; }
   .grade-row.depth-2 { padding-left: 28px; }
   .grade-row.depth-3 { padding-left: 36px; }
 
@@ -2166,30 +2216,34 @@ body[data-mode="edit"] .grade-row {
     font-size: 0.79rem;
   }
 
-  .modal-overlay { padding: 10px; }
+  .donut-layout { gap: 14px; justify-content: center; }
+  .donut-layout svg { width: 124px !important; height: 124px !important; }
+  .donut-legend { min-width: 150px; }
+
+  .modal-overlay { padding: 12px; }
   .modal-dialog { padding: 16px 14px; max-height: 92dvh; }
-  .auth-gate { padding: 12px; }
-  .auth-card { padding: 20px 18px; }
+  .auth-gate { padding: 16px 14px; }
+  .auth-card { padding: 22px 18px; }
 }
 
 @media (max-width: 520px) {
-  .kpi-grid, .quarter-strip { grid-template-columns: repeat(2, 1fr); gap: 9px; }
-  .kpi-card { padding: 11px 12px; }
+  .kpi-grid, .quarter-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi-card { padding: 12px; }
   .kpi-value { font-size: 1.32rem; }
   .kpi-label { font-size: 0.71rem; }
-  .kpi-sub { font-size: 0.7rem; }
-  .form-row { grid-template-columns: 1fr; }
-  .final-targets-grid { grid-template-columns: 1fr; }
+  .kpi-sub { font-size: 0.7rem; gap: 4px; }
+  .form-row { grid-template-columns: minmax(0, 1fr); }
+  .final-targets-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 390px) {
   /* Ultra-narrow screens: hide Aporte column so Evaluation + Weight + Score stay spacious */
   .grade-sheet-head {
-    grid-template-columns: minmax(0, 1fr) 44px 116px;
+    grid-template-columns: minmax(0, 1fr) 42px 124px;
   }
   .grade-sheet-head > :nth-child(4) { display: none; }
   .grade-row {
-    grid-template-columns: minmax(0, 1fr) 44px 116px;
+    grid-template-columns: minmax(0, 1fr) 42px 124px;
   }
   .grade-row .row-contrib-text { display: none; }
 }
